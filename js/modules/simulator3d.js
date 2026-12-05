@@ -1087,6 +1087,7 @@ G0 Z30 M30`
         const gNum = Number(gm.slice(1));
         if (gNum === 0) state.motion = 'G0';
         else if (gNum === 1) state.motion = 'G1';
+        else if (gNum === 32 || gNum === 33) state.motion = 'G33';
         else if (gNum === 2) state.motion = 'G2';
         else if (gNum === 3) state.motion = 'G3';
         else if (gNum === 17 || gNum === 18 || gNum === 19) state.plane = `G${gNum}`;
@@ -1283,6 +1284,13 @@ G0 Z30 M30`
         else if (chrMatch) pendingCorner = { type: 'CHR', val: Number(chrMatch[1]) };
         else if (chfMatch) pendingCorner = { type: 'CHR', val: Number(chfMatch[1]) * 0.707 };
         else if (state.rndModal > 0) pendingCorner = { type: 'RND', val: state.rndModal };
+      } else if (state.motion === 'G33') {
+        if (state.spindleMode === 'G96') {
+          addAlarm('error', 'THREAD', lineNo, `Błąd technologiczny: Gwintowanie G33/G32 przy aktywnym G96! Użyj stałych obrotów G97!`);
+        }
+        const pitchM = upper.match(/\b[KIF]\s*=?\s*(\d+(\.\d+)?)/);
+        if (pitchM) state.feed = Number(pitchM[1]);
+        pushLinear(targetX, targetY, targetZ, false, lineNo, raw);
       } else if (state.motion === 'G2' || state.motion === 'G3') {
         const im = upper.match(/\bI([+-]?\d*\.?\d+)/);
         const jm = upper.match(/\bJ([+-]?\d*\.?\d+)/);

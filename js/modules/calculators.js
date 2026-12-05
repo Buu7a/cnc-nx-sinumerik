@@ -331,6 +331,13 @@
       // ==================== 3. WIERCENIE I GWINTOWANIE ====================
       if (activeSubTab === 'drill') {
         bodyEl.innerHTML = `
+          <div class="callout" style="margin-top:0; margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+            <div>
+              🔪 <strong>Potrzebujesz rozpiski przejazdów ręcznego nacinania gwintu nożem na tokarce (konwencjonalnej lub CNC G33/G32) albo wymiarów gwintów calowych/rurowych/trapezowych?</strong><br/>
+              Otwórz pełną bazę 240+ gwintów oraz tabelę i kalkulator głębokości każdego przejazdu (promień / średnica / sanki skośne 29°)!
+            </div>
+            <button class="btn btn-sm btn-primary" onclick="CNCApp.openThreadsHub()">🔩 Otwórz Tabelę Przejazdów & Wszystkie Gwinty →</button>
+          </div>
           <div class="grid-2">
             <div class="card">
               <div class="card-title">Wiercenie (kompensacja stożka) i Gwintowanie (CYCLE84)</div>

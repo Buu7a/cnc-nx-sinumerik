@@ -22,10 +22,29 @@
     sinuWopMode: 'shopmill', // 'shopmill' | 'shopturn'
     sinuGcodeFilter: '',
 
-    machSubTab: 'decoder', // 'decoder' | 'iso' | 'theory' | 'tables'
+    machSubTab: 'decoder', // 'decoder' | 'threads' | 'iso' | 'theory' | 'tables'
     isoCodeSelected: ['C', 'N', 'M', 'G', '12', '04', '08', 'PM'],
     isoActiveSlot: 0,
     threadFilter: '',
+    threadFamFilter: 'ALL',
+    pitchTableDialMode: 'rad', // 'rad' | 'dia' | 'comp'
+    passCalc: {
+      selectedThreadId: 'th-m20',
+      label: 'M20 (P=2.5 mm)',
+      mode: 'ext', // 'ext' | 'int'
+      d: 20.0,
+      pitch: 2.5,
+      angle: 60,
+      boreD1: 17.294,
+      customH3: 1.534,
+      matFactor: 1.0,
+      passes: 10,
+      springPasses: 2,
+      method: 'const_area', // 'const_area' | 'const_depth'
+      zStart: 3,
+      zEnd: -28,
+      cncDialect: 'sinumerik' // 'sinumerik' | 'fanuc'
+    },
 
     trainSubTab: 'wiki', // 'wiki' | 'labs' | 'quiz'
     quizAnswers: {},
@@ -138,6 +157,7 @@
         </div>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="CNCApp.navigate('simulator')">🧊 Otwórz Symulator 3D</button>
+          <button class="btn btn-secondary" onclick="CNCApp.openThreadsHub()">🔩 Kompendium Gwintów & Przejazdów</button>
           <button class="btn btn-secondary" onclick="CNCApp.openNewWikiModal()">＋ Dodaj własny wpis Wiki</button>
         </div>
       </div>
@@ -826,28 +846,37 @@
   // ==========================================================================
   function renderMachining(container) {
     const mach = window.CNCData.machining;
+    const thDb = window.CNCData.threads;
     const activeSlotObj = mach.isoInsertSlots[uiState.isoActiveSlot] || mach.isoInsertSlots[0];
     const fullIsoCode = `${uiState.isoCodeSelected.slice(0, 4).join('')} ${uiState.isoCodeSelected.slice(4, 7).join('')}-${uiState.isoCodeSelected[7]}`;
 
     const thFilter = uiState.threadFilter.trim().toLowerCase();
-    const threads = thFilter
-      ? mach.threads.filter((t) => `${t.size} ${t.type} ${t.pitch}`.toLowerCase().includes(thFilter))
-      : mach.threads;
+    const allThreads = thDb ? thDb.list : [];
+    const filteredThreads = allThreads.filter((t) => {
+      if (uiState.threadFamFilter !== 'ALL' && t.family !== uiState.threadFamFilter) return false;
+      if (!thFilter) return true;
+      const hay = `${t.size} ${t.typeLabel} ${t.d} ${t.pitch} ${t.tpi ? t.tpi + ' tpi' : ''} ${t.note || ''}`.toLowerCase();
+      return hay.includes(thFilter);
+    });
+
+    const pc = uiState.passCalc;
+    const passRes = thDb ? thDb.calculateThreadPasses(pc) : null;
 
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">⚙️ Obróbka Skrawaniem, Dobór Narzędzi & Tabele</h1>
-          <p class="page-desc">Kompendium wiedzy technologicznej (Sandvik Coromant, Poradnik Mechanika REA, Przewodniki NF/NT): interaktywny dekoder oznaczeń płytek i oprawek ISO, materiały P/M/K/N/S/H, rozwiązywanie problemów oraz tabele gwintów, pasowań i chropowatości.</p>
+          <h1 class="page-title">⚙️ Obróbka Skrawaniem, Gwinty, Narzędzia & Tabele</h1>
+          <p class="page-desc">Kompendium wiedzy technologicznej (Sandvik Coromant, Poradnik Mechanika REA, Przewodniki NF/NT): pełna encyklopedia ${allThreads.length} gwintów z tabelami i kalkulatorem przejazdów tokarskich, dekoder płytek ISO, materiały P/M/K/N/S/H oraz pasowania.</p>
         </div>
         <button class="btn btn-primary btn-sm" onclick="CNCApp.navigate('calculators')">🧮 Przejdź do Kalkulatorów →</button>
       </div>
 
       <div class="tabs-bar">
-        <button class="tab-btn ${uiState.machSubTab === 'decoder' ? 'active' : ''}" onclick="CNCApp.setMachTab('decoder')">🔍 Interaktywny Dekoder Płytek i Oprawek ISO</button>
-        <button class="tab-btn ${uiState.machSubTab === 'iso' ? 'active' : ''}" onclick="CNCApp.setMachTab('iso')">🟦 Grupy Materiałowe ISO (P, M, K, N, S, H)</button>
-        <button class="tab-btn ${uiState.machSubTab === 'theory' ? 'active' : ''}" onclick="CNCApp.setMachTab('theory')">📘 Teoria, Narzędzia i Diagnostyka Zużycia</button>
-        <button class="tab-btn ${uiState.machSubTab === 'tables' ? 'active' : ''}" onclick="CNCApp.setMachTab('tables')">📊 Tabele: Gwinty, Pasowania ISO i Chropowatość</button>
+        <button class="tab-btn ${uiState.machSubTab === 'decoder' ? 'active' : ''}" onclick="CNCApp.setMachTab('decoder')">🔍 Dekoder Płytek i Oprawek ISO</button>
+        <button class="tab-btn ${uiState.machSubTab === 'threads' ? 'active' : ''}" onclick="CNCApp.setMachTab('threads')">🔩 Kompendium Gwintów & Tabela Przejazdów (${allThreads.length})</button>
+        <button class="tab-btn ${uiState.machSubTab === 'iso' ? 'active' : ''}" onclick="CNCApp.setMachTab('iso')">🟦 Grupy Materiałowe ISO (P–H)</button>
+        <button class="tab-btn ${uiState.machSubTab === 'theory' ? 'active' : ''}" onclick="CNCApp.setMachTab('theory')">📘 Teoria i Diagnostyka Zużycia</button>
+        <button class="tab-btn ${uiState.machSubTab === 'tables' ? 'active' : ''}" onclick="CNCApp.setMachTab('tables')">📊 Pasowania ISO, Chropowatość & DIN</button>
       </div>
 
       ${uiState.machSubTab === 'decoder' ? `
@@ -971,38 +1000,312 @@
         </div>
       ` : ''}
 
-      ${uiState.machSubTab === 'tables' ? `
-        <div class="card" style="margin-bottom:1.1rem;">
+      ${uiState.machSubTab === 'threads' && thDb ? `
+        <!-- 1. INTERAKTYWNY KALKULATOR I ROZPISKA PRZEJAZDÓW RĘCZNEGO GWINTOWANIA -->
+        <div class="card" id="threadPassCalcCard" style="margin-bottom:1.15rem; border-color:var(--accent-primary);">
           <div class="card-title">
-            <span>🔩 Tabela Gwintów i Wierteł pod Gwint (Nacinany vs Wygniatany + Wysokość zarysu h3 do CYCLE97)</span>
-            <input type="search" class="form-input" style="max-width:240px; padding:0.32rem 0.6rem; font-size:0.8rem;" placeholder="Szukaj np. M10, G 1/4..." value="${escapeHtml(uiState.threadFilter)}" oninput="CNCApp.setThreadFilter(this.value)" />
+            <span>🔪 Rozpiska Przejazdów Ręcznego Nacinania Gwintu (Tokarka Konwencjonalna + Ręczny CNC <code>G33</code> / <code>G32</code>)</span>
+            <span class="badge badge-primary badge-mono">Wybrany: ${escapeHtml(pc.label)}</span>
           </div>
-          <div class="table-wrap">
+          <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
+            Wybierz dowolny gwint z listy (lub kliknij <strong>„📐 Rozpisz”</strong> w pełnej encyklopedii poniżej), aby otrzymać dokładną głębokość wcięcia dla każdego kolejnego przejazdu <code>1..N</code> — osobno dla <strong>skali na promień</strong>, <strong>noniusza na średnicę</strong>, <strong>sanek górnych skręconych pod kątem</strong> oraz <strong>współrzędnych CNC <code>X</code></strong>!
+          </p>
+
+          <div class="grid-4" style="gap:0.7rem; margin-bottom:0.85rem;">
+            <div class="form-group">
+              <label class="form-label">Szybki wybór gwintu z bazy (${allThreads.length})</label>
+              <select class="form-select" onchange="CNCApp.loadThreadToPassCalc(this.value, false)">
+                ${allThreads.map((t) => `
+                  <option value="${escapeHtml(t.id)}" ${t.id === pc.selectedThreadId ? 'selected' : ''}>
+                    ${escapeHtml(t.size)} (d=${t.d} mm, P=${t.pitch} mm${t.tpi ? ', ' + t.tpi + ' TPI' : ''}, ${t.angle}°)
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Rodzaj obróbki</label>
+              <select class="form-select" onchange="CNCApp.updatePassCalcField('mode', this.value)">
+                <option value="ext" ${pc.mode === 'ext' ? 'selected' : ''}>🔩 Gwint zewnętrzny (Wałek / Śruba)</option>
+                <option value="int" ${pc.mode === 'int' ? 'selected' : ''}>🕳️ Gwint wewnętrzny (Otwór / Nakrętka)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Materiał detalu (dobiera ilość przejazdów)</label>
+              <select class="form-select" onchange="CNCApp.updatePassCalcField('matFactor', Number(this.value))">
+                <option value="0.75" ${pc.matFactor === 0.75 ? 'selected' : ''}>Aluminium / Mosiądz / Tworzywa (-25% przej.)</option>
+                <option value="1" ${pc.matFactor === 1 ? 'selected' : ''}>Stal węglowa i stopowa ISO P / Żeliwo (Standard)</option>
+                <option value="1.3" ${pc.matFactor === 1.3 ? 'selected' : ''}>Stal nierdzewna Inox ISO M / Tytan (+30% przej.)</option>
+                <option value="1.55" ${pc.matFactor === 1.55 ? 'selected' : ''}>Stal ulepszana / twarda >38 HRC (+55% przej.)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Strategia podziału głębokości</label>
+              <select class="form-select" onchange="CNCApp.updatePassCalcField('method', this.value)">
+                <option value="const_area" ${pc.method === 'const_area' ? 'selected' : ''}>Malejąca głębokość (Stały przekrój — Zalecane!)</option>
+                <option value="const_depth" ${pc.method === 'const_depth' ? 'selected' : ''}>Równe warstwy (Stały dosuw co przejazd)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Ręczna korekta wymiarów / własny gwint niestandardowy -->
+          <div class="grid-4" style="gap:0.7rem; margin-bottom:0.95rem;">
+            <div class="form-group">
+              <label class="form-label">Średnica nominalna d [mm]</label>
+              <input type="number" class="form-input form-mono" step="0.1" min="1" value="${pc.d}" onchange="CNCApp.updatePassCalcField('d', Number(this.value))" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Skok P [mm]</label>
+              <input type="number" class="form-input form-mono" step="0.05" min="0.2" value="${pc.pitch}" onchange="CNCApp.updatePassCalcField('pitch', Number(this.value))" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Kąt zarysu α [°]</label>
+              <select class="form-select" onchange="CNCApp.updatePassCalcField('angle', Number(this.value))">
+                <option value="60" ${pc.angle === 60 ? 'selected' : ''}>60° (Metryczny M/MF, UNC/UNF, NPT)</option>
+                <option value="55" ${pc.angle === 55 ? 'selected' : ''}>55° (Whitworth G, R, BSW, BSF)</option>
+                <option value="30" ${pc.angle === 30 ? 'selected' : ''}>30° (Trapezowy Tr ISO / Okrągły Rd)</option>
+                <option value="29" ${pc.angle === 29 ? 'selected' : ''}>29° (Calowy ACME)</option>
+                <option value="33" ${pc.angle === 33 ? 'selected' : ''}>30°/3° (Trapezowy oporowy S)</option>
+                <option value="80" ${pc.angle === 80 ? 'selected' : ''}>80° (Pancerzowy PG DIN 40430)</option>
+              </select>
+            </div>
+            <div class="grid-2" style="gap:0.45rem;">
+              <div class="form-group">
+                <label class="form-label">Przejazdy rob. N</label>
+                <input type="number" class="form-input form-mono" min="2" max="45" step="1" value="${pc.passes}" onchange="CNCApp.updatePassCalcField('passes', Number(this.value))" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">+ Zerowe (0.00)</label>
+                <input type="number" class="form-input form-mono" min="0" max="5" step="1" value="${pc.springPasses}" onchange="CNCApp.updatePassCalcField('springPasses', Number(this.value))" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Kafelki przygotowania półfabrykatu pod gwint na maszynie -->
+          <div class="grid-4" style="gap:0.7rem; margin-bottom:0.95rem;">
+            <div style="background:var(--bg-input); padding:0.7rem 0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong);">
+              <div style="font-size:0.73rem; color:var(--text-muted);">${pc.mode === 'ext' ? '1. Zatocz wałek PRZED gwintowaniem na:' : '1. Wytocz otwór PRZED gwintowaniem na:'}</div>
+              <div class="form-mono" style="font-size:1.25rem; font-weight:800; color:var(--accent-primary);">Ø ${passRes.recTurnDia.toFixed(2)} mm</div>
+              <div style="font-size:0.72rem; color:var(--text-dim);">${pc.mode === 'ext' ? `Pomniejszony o ~0.08·P (spęczanie grzbietu!)` : `Otwór rdzeniowy nakrętki D1`}</div>
+            </div>
+            <div style="background:var(--bg-input); padding:0.7rem 0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong);">
+              <div style="font-size:0.73rem; color:var(--text-muted);">2. Całkowita głębokość wcięcia</div>
+              <div class="form-mono" style="font-size:1.25rem; font-weight:800; color:var(--accent-secondary);">${passRes.actualRadialTravel.toFixed(3)} mm <small style="font-size:0.76rem;">(promień)</small></div>
+              <div style="font-size:0.72rem; color:var(--text-dim);">Na średnicy (2·h3): <strong>${(passRes.actualRadialTravel * 2).toFixed(3)} mm</strong></div>
+            </div>
+            <div style="background:var(--bg-input); padding:0.7rem 0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong);">
+              <div style="font-size:0.73rem; color:var(--text-muted);">3. Końcowy wymiar X dna gwintu</div>
+              <div class="form-mono" style="font-size:1.25rem; font-weight:800; color:var(--color-success);">X = ${passRes.finalXDia.toFixed(3)} mm</div>
+              <div style="font-size:0.72rem; color:var(--text-dim);">Fazka wejściowa: <strong>${(pc.pitch * 1.1).toFixed(1)}×45°</strong></div>
+            </div>
+            <div style="background:var(--bg-input); padding:0.7rem 0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong);">
+              <div style="font-size:0.73rem; color:var(--text-muted);">4. Sanki górne (konwenc.) / Obroty G97</div>
+              <div class="form-mono" style="font-size:1.18rem; font-weight:800;">∠ ${passRes.compoundAngle}° &nbsp;|&nbsp; S${passRes.rpmRec}</div>
+              <div style="font-size:0.72rem; color:var(--text-dim);">Zawsze stałe obroty! Nie ruszaj override S!</div>
+            </div>
+          </div>
+
+          <!-- TABELA PRZEJAZD PO PRZEJEŹDZIE -->
+          <div class="table-wrap" style="margin-bottom:0.95rem;">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Oznaczenie gwintu</th>
-                  <th>Typ</th>
-                  <th>Skok P [mm]</th>
-                  <th>Wiertło — Gwintownik skrawający</th>
-                  <th>Wiertło — Gwintowygniatak</th>
-                  <th>Głęb. zarysu tokarskiego h3 [mm]</th>
+                  <th>Przejazd</th>
+                  <th>Dosuw na PROMIEŃ Δap [mm]</th>
+                  <th>Dosuw na ŚREDNICĘ ΔØ [mm]</th>
+                  <th>Dosuw SANEK SKOŚNYCH (${passRes.compoundAngle}°) Δs [mm]</th>
+                  <th>Głębokość narastająco (promień / Ø)</th>
+                  <th>Współrzędna CNC X / Średnica po przejeździe</th>
                 </tr>
               </thead>
               <tbody>
-                ${threads.map((t) => `
-                  <tr>
-                    <td class="form-mono"><strong style="color:var(--accent-primary);">${escapeHtml(t.size)}</strong></td>
-                    <td>${escapeHtml(t.type)}</td>
-                    <td class="form-mono">${t.pitch}</td>
-                    <td class="form-mono"><strong>Ø ${t.drillCut.toFixed(2)} mm</strong></td>
-                    <td class="form-mono">${t.drillForm ? `Ø ${t.drillForm.toFixed(2)} mm` : '—'}</td>
-                    <td class="form-mono">${t.h3.toFixed(2)} mm</td>
+                ${passRes.rows.map((r) => `
+                  <tr style="${r.isSpring ? 'opacity:0.82; background:rgba(16,185,129,0.07);' : ''}">
+                    <td class="form-mono">
+                      <strong>#${r.passNo}</strong>
+                      ${r.isSpring ? `<span class="badge" style="margin-left:0.35rem; font-size:0.68rem;">Zerowy "na czysto"</span>` : (r.passNo === passRes.workingPasses ? `<span class="badge badge-primary" style="margin-left:0.35rem; font-size:0.68rem;">Wykańczający</span>` : '')}
+                    </td>
+                    <td class="form-mono"><strong style="color:var(--accent-primary);">+${r.deltaRad.toFixed(2)} mm</strong></td>
+                    <td class="form-mono"><strong style="color:var(--accent-secondary);">+${r.deltaDia.toFixed(2)} mm</strong></td>
+                    <td class="form-mono">+${r.deltaCompound.toFixed(2)} mm <span style="font-size:0.73rem; color:var(--text-dim);">(suma: ${r.cumCompound.toFixed(2)})</span></td>
+                    <td class="form-mono">${r.cumRad.toFixed(2)} mm / ${r.cumDia.toFixed(2)} mm</td>
+                    <td class="form-mono"><strong style="color:var(--color-success);">X ${r.xCoord.toFixed(3)} mm</strong></td>
                   </tr>
                 `).join('')}
               </tbody>
             </table>
           </div>
+
+          <!-- WYGENEROWANY RĘCZNY KOD G33 / G32 PRZEJAZD PO PRZEJEŹDZIE -->
+          <div style="background:var(--bg-surface-2); padding:0.8rem; border-radius:var(--radius-sm); border:1px solid var(--border-color);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.55rem;">
+              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <strong style="font-size:0.86rem;">💻 Gotowy program ręcznego gwintowania przejazd po przejeździe:</strong>
+                <div class="seg-group">
+                  <button class="seg-btn ${pc.cncDialect === 'sinumerik' ? 'active' : ''}" onclick="CNCApp.updatePassCalcField('cncDialect', 'sinumerik')">Sinumerik (G33 K...)</button>
+                  <button class="seg-btn ${pc.cncDialect === 'fanuc' ? 'active' : ''}" onclick="CNCApp.updatePassCalcField('cncDialect', 'fanuc')">Fanuc / Haas (G32 F...)</button>
+                </div>
+                <span style="font-size:0.78rem; color:var(--text-muted);">Z_start: <input type="number" class="form-input form-mono" style="width:66px; display:inline-block; padding:0.2rem 0.35rem;" value="${pc.zStart}" onchange="CNCApp.updatePassCalcField('zStart', Number(this.value))" /> &nbsp;Z_koniec: <input type="number" class="form-input form-mono" style="width:74px; display:inline-block; padding:0.2rem 0.35rem;" value="${pc.zEnd}" onchange="CNCApp.updatePassCalcField('zEnd', Number(this.value))" /></span>
+              </div>
+              <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+                <button class="btn btn-sm btn-secondary" onclick="CNCApp.copyThreadPassGcode()">📋 Kopiuj G-code</button>
+                ${pc.mode === 'ext' ? `<button class="btn btn-sm btn-primary" onclick="CNCApp.sendThreadPassToSim()">▶ Symuluj przejazdy w 3D (Tokarka)</button>` : ''}
+              </div>
+            </div>
+            <pre id="threadPassGcodePre" style="background:#080c14; padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-family:var(--font-mono); font-size:0.8rem; max-height:230px; overflow:auto; margin:0;">${escapeHtml(pc.cncDialect === 'sinumerik' ? passRes.gcodeSinumerik : passRes.gcodeFanuc)}</pre>
+          </div>
+        </div>
+
+        <!-- 2. KATALOGOWA TABELA PRZEJAZDÓW WG SKOKU P (0.5 – 6.0 mm) — SZYBKA ŚCIĄGA WARSZTATOWA -->
+        <div class="card" style="margin-bottom:1.15rem;">
+          <div class="card-title">
+            <span>📋 Katalogowa Tabela Przejazdów i Głębokości Wcięć wg Skoku (0.50 – 6.00 mm i TPI)</span>
+            <div class="seg-group">
+              <button class="seg-btn ${uiState.pitchTableDialMode === 'rad' ? 'active' : ''}" onclick="CNCApp.setPitchTableDial('rad')">Na promień (Δap)</button>
+              <button class="seg-btn ${uiState.pitchTableDialMode === 'dia' ? 'active' : ''}" onclick="CNCApp.setPitchTableDial('dia')">Na średnicę (ΔØ = 2·Δap)</button>
+              <button class="seg-btn ${uiState.pitchTableDialMode === 'comp' ? 'active' : ''}" onclick="CNCApp.setPitchTableDial('comp')">Sanki skośne 29° (Δs)</button>
+            </div>
+          </div>
+          <p style="font-size:0.83rem; color:var(--text-muted); margin-top:0;">
+            Uniwersalna tabela warsztatowa dla gwintów zewnętrznych w stali (60°/55°). Przełącz powyżej sposób wyskalowania pokrętła Twojej maszyny (na promień, na średnicę lub sanki górne skręcone o 29°), aby odczytać gotowe wartości kolejnych przybrań w milimetrach:
+          </p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Skok P [mm]</th>
+                  <th>Odpowiednik calowy</th>
+                  <th>Pełna głęb. (promień / Ø)</th>
+                  <th>Ilość przejazdów</th>
+                  <th>Kolejne przybrania przejazd po przejeździe (${uiState.pitchTableDialMode === 'rad' ? 'NA PROMIEŃ Δap' : uiState.pitchTableDialMode === 'dia' ? 'NA ŚREDNICĘ ΔØ' : 'SANKI SKOŚNE 29° Δs'}) [mm]</th>
+                  <th>Typowe zastosowanie</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${thDb.pitchPassTable.map((row) => {
+                  const mult = uiState.pitchTableDialMode === 'dia' ? 2.0 : (uiState.pitchTableDialMode === 'comp' ? (1 / Math.cos((29 * Math.PI) / 180)) : 1.0);
+                  return `
+                    <tr>
+                      <td class="form-mono"><strong style="color:var(--accent-primary); font-size:0.94rem;">${row.pitch.toFixed(row.pitch % 0.05 !== 0 ? 3 : 2)} mm</strong></td>
+                      <td class="form-mono" style="font-size:0.78rem;">${escapeHtml(row.tpiApprox)}</td>
+                      <td class="form-mono">${row.h3Rad.toFixed(2)} / <strong>${row.h3Dia.toFixed(2)}</strong> mm</td>
+                      <td class="form-mono"><strong>${row.passesCount} rob.</strong> + ${row.springPasses}×0.00</td>
+                      <td>
+                        <div style="display:flex; flex-wrap:wrap; gap:0.26rem;">
+                          ${row.radialSteps.map((st, idx) => `
+                            <span class="badge badge-mono" style="font-size:0.74rem; padding:0.15rem 0.4rem; background:var(--bg-input); border:1px solid var(--border-strong);">
+                              <span style="color:var(--text-dim);">${idx + 1}:</span> <strong style="color:var(--accent-secondary);">${(st * mult).toFixed(2)}</strong>
+                            </span>
+                          `).join('')}
+                        </div>
+                      </td>
+                      <td style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(row.note)}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 3. METODY WCINANIA NOŻA I ZŁOTE ZASADY KONWENCJONALNE / CNC -->
+        <div class="grid-3" style="margin-bottom:1.15rem;">
+          ${thDb.infeedMethods.map((m) => `
+            <div class="card">
+              <span class="badge badge-primary" style="margin-bottom:0.35rem;">${escapeHtml(m.badge)}</span>
+              <div style="font-weight:700; font-size:0.93rem; margin-bottom:0.35rem;">${escapeHtml(m.title)}</div>
+              <div style="font-size:0.82rem; color:var(--text-muted); line-height:1.52;">${formatInlineMd(m.desc)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="callout callout-warn" style="margin-bottom:1.15rem;">
+          ⚠️ <strong>3 żelazne zasady warsztatowe przy ręcznym nacinaniu gwintu:</strong>
+          <strong>(1) Tokarka konwencjonalna:</strong> jeśli skok nacinanego gwintu NIE dzieli bez reszty skoku śruby pociągowej tokarki (np. nacinasz <code>M12×1.75</code> lub gwint calowy na śrubie pociągowej <code>P=6 mm</code>), <strong>NIGDY nie rozpinaj nakrętki dzielonej (zamka suportu)!</strong> Po dojechaniu do podcięcia wycofaj nóż w X, zatrzymaj wrzeciono i wróć na początek <strong>lewymi obrotami silnika wrzeciona</strong> na zapiętym zamku!
+          <strong>(2) Kasowanie luzu (Backlash):</strong> zawsze podjeżdżaj pokrętłem X w stronę materiału z tego samego kierunku; jeśli przekręcisz o działkę za daleko, cofnij o pół obrotu i podjedź ponownie.
+          <strong>(3) Tokarka CNC:</strong> nigdy nie zmieniaj obrotów wrzeciona potencjometrem <code>Spindle Override %</code> pomiędzy kolejnymi przejazdami <code>G33</code>/<code>CYCLE97</code> (zmiana prędkości zmienia opóźnienie serwonapędu osi Z i „rozjedzie” nitkę gwintu!).
+        </div>
+
+        <!-- 4. PEŁNA ENCYKLOPEDIA WSZYSTKICH GWINTÓW (240+ ROZMIARÓW WSZYSTKICH NORM) -->
+        <div class="card">
+          <div class="card-title">
+            <span>🔩 Pełna Encyklopedia Wszystkich Gwintów (${filteredThreads.length} z ${allThreads.length} pozycji)</span>
+            <input
+              type="search"
+              id="threadSearchInput"
+              class="form-input"
+              style="max-width:310px; padding:0.36rem 0.65rem; font-size:0.82rem;"
+              placeholder="🔍 Szukaj np. M14x1.25, G 1/2, NPT, Tr 20, PG 16, KM6, 19 TPI..."
+              value="${escapeHtml(uiState.threadFilter)}"
+              oninput="CNCApp.setThreadFilter(this.value)"
+            />
+          </div>
+
+          <!-- Pigułki filtrów rodzin gwintów -->
+          <div style="display:flex; flex-wrap:wrap; gap:0.38rem; margin-bottom:0.85rem;">
+            ${thDb.families.map(([fCode, fName]) => `
+              <button class="btn btn-sm ${uiState.threadFamFilter === fCode ? 'btn-primary' : ''}" onclick="CNCApp.setThreadFamFilter('${fCode}')">${escapeHtml(fName)}</button>
+            `).join('')}
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Oznaczenie gwintu</th>
+                  <th>Norma / Kąt</th>
+                  <th>Średn. zewn. d [mm]</th>
+                  <th>Skok P [mm] / TPI</th>
+                  <th>Podziałowa d2 [mm]</th>
+                  <th>Rdzeń wałka d3 / Otwór D1</th>
+                  <th>Wys. zarysu h3 [mm]</th>
+                  <th>Wiertło: Nacinany / Wygniatany</th>
+                  <th>Przejazdy</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredThreads.map((t) => `
+                  <tr>
+                    <td class="form-mono">
+                      <strong style="color:var(--accent-primary); font-size:0.9rem;">${escapeHtml(t.size)}</strong>
+                      ${t.note ? `<div style="font-family:var(--font-sans); font-size:0.71rem; color:var(--text-dim); margin-top:2px;">${escapeHtml(t.note)}</div>` : ''}
+                    </td>
+                    <td style="font-size:0.78rem;">
+                      <div>${escapeHtml(t.typeLabel)}</div>
+                      <span class="badge badge-mono" style="font-size:0.68rem;">∠ ${escapeHtml(t.angleStr)}</span>
+                    </td>
+                    <td class="form-mono"><strong>${t.d.toFixed(t.d % 0.1 !== 0 ? 3 : 2)}</strong></td>
+                    <td class="form-mono">
+                      <strong>${t.pitch} mm</strong>
+                      ${t.tpi ? `<div style="font-size:0.72rem; color:var(--accent-secondary);">${t.tpi} zwojów/cal</div>` : ''}
+                    </td>
+                    <td class="form-mono">${t.d2.toFixed(3)}</td>
+                    <td class="form-mono" style="font-size:0.79rem;">d3: ${t.d3.toFixed(2)}<br/>D1: ${t.D1.toFixed(2)}</td>
+                    <td class="form-mono"><strong>${t.h3.toFixed(3)}</strong></td>
+                    <td class="form-mono">
+                      <strong style="color:var(--color-success);">Ø ${t.drillCut.toFixed(2)} mm</strong>
+                      ${t.drillForm ? `<div style="font-size:0.72rem; color:var(--text-muted);">Wygniat.: Ø ${t.drillForm.toFixed(2)}</div>` : ''}
+                    </td>
+                    <td>
+                      <button class="btn btn-sm btn-secondary" onclick="CNCApp.loadThreadToPassCalc('${escapeHtml(t.id)}', true)">📐 Rozpisz</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+
+      ${uiState.machSubTab === 'tables' ? `
+        <div class="callout" style="margin-top:0; margin-bottom:1.1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+          <div>
+            🔩 <strong>Szukasz wymiarów gwintów M, MF, KM, G (BSPP), R/BSPT, NPT, UNC, UNF, BSW, Trapezowych Tr/ACME, PG, Rd oraz Tabeli Przejazdów Tokarskich?</strong><br/>
+            Znajdziesz je w nowej zakładce obok: <strong>Kompendium Gwintów & Tabela Przejazdów (${allThreads.length} rozmiarów)</strong>!
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="CNCApp.setMachTab('threads')">Otwórz Kompendium Gwintów & Przejazdów →</button>
         </div>
 
         <div class="grid-2">
@@ -1351,16 +1654,26 @@
         </div>
       </div>
 
-      <!-- INSTRUKCJA WDROŻENIA NA GITHUB PAGES PO WI-FI -->
-      <div class="card">
-        <div class="card-title">🚀 Jak umieścić tę aplikację na GitHubie, by działała po Wi-Fi na każdym urządzeniu?</div>
-        <ol style="font-size:0.87rem; line-height:1.65; padding-left:1.25rem; margin:0;">
-          <li>Zaloguj się na <strong>github.com</strong> i utwórz nowe repozytorium (np. <code>cnc-nx-sinumerik-hub</code>).</li>
-          <li>Prześlij do niego pliki aplikacji: <code>index.html</code>, <code>manifest.json</code>, <code>sw.js</code> oraz foldery <code>css/</code> i <code>js/</code> <em>(UWAGA: plik <code>.gitignore</code> automatycznie pomija folder źródłowy <code>materialy/</code>, ponieważ pliki PDF powyżej 100 MB są blokowane przez limit GitHuba!)</em>.</li>
-          <li>W ustawieniach repozytorium wejdź w <strong>Settings → Pages</strong>, w sekcji <strong>Branch</strong> wybierz <code>main</code> (folder <code>/ (root)</code>) i kliknij <strong>Save</strong>.</li>
-          <li>Po ~60 sekundach Twoja aplikacja będzie dostępna z każdego komputera, tabletu i smartfona pod adresem <code>https://TWOJ-LOGIN.github.io/cnc-nx-sinumerik-hub/</code> (możesz też na telefonie wybrać <em>„Dodaj do ekranu głównego”</em> — zadziała jak natywna aplikacja PWA!).</li>
-          <li>Przed wrzuceniem na GitHub możesz też uruchomić podgląd lokalny na tym komputerze: kliknij dwukrotnie <code>Uruchom_Lokalnie_WiFi.bat</code> albo otwórz <code>index.html</code> bezpośrednio w przeglądarce.</li>
-        </ol>
+      <!-- INSTRUKCJA WDROŻENIA I AKTUALIZACJI NA GITHUB PAGES PO WI-FI -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">🚀 1. Pierwsze umieszczenie aplikacji na GitHub Pages</div>
+          <ol style="font-size:0.85rem; line-height:1.65; padding-left:1.25rem; margin:0;">
+            <li>Zaloguj się na <strong>github.com</strong> i utwórz repozytorium (np. <code>cnc-nx-sinumerik-hub</code>).</li>
+            <li>Prześlij pliki aplikacji: <code>index.html</code>, <code>manifest.json</code>, <code>sw.js</code> oraz całe foldery <code>css/</code> i <code>js/</code> <em>(NIE wrzucaj folderu <code>materialy/</code> — ma ponad 100 MB!)</em>.</li>
+            <li>Wejdź w <strong>Settings → Pages</strong>, w <strong>Branch</strong> wybierz <code>main</code> / <code>/(root)</code> i kliknij <strong>Save</strong>.</li>
+            <li>Po ~60 s strona działa pod <code>https://TWOJ-LOGIN.github.io/cnc-nx-sinumerik-hub/</code> na każdym urządzeniu po Wi-Fi!</li>
+          </ol>
+        </div>
+        <div class="card" style="border-color:var(--accent-secondary);">
+          <div class="card-title">🔄 2. Jak zaktualizować stronę na GitHubie po zmianach w plikach?</div>
+          <ol style="font-size:0.85rem; line-height:1.65; padding-left:1.25rem; margin:0;">
+            <li>Otwórz swoje repozytorium na <strong>github.com</strong>. Jeśli wgrywasz z poziomu głównego widoku repozytorium: kliknij <strong>Add file → Upload files</strong> i przeciągnij zmienione pliki (lub całe foldery <code>js</code> i <code>css</code> oraz <code>index.html</code> i <code>sw.js</code> — GitHub sam nadpisze istniejące pliki we właściwych podfolderach!).</li>
+            <li>Alternatywnie możesz wejść bezpośrednio do podfolderu (np. kliknij na GitHubie <code>js</code> → <code>data</code>), kliknąć <strong>Add file → Upload files</strong> i wrzucić sam nowy/zmieniony plik (np. <code>threads.js</code>).</li>
+            <li>Na dole kliknij zielony przycisk <strong>Commit changes</strong>. Odczekaj ok. 45–60 sekund aż ikona budowania zmieni się na zielony znaczek ✓.</li>
+            <li>Otwórz swoją stronę i naciśnij <strong><code>Ctrl + F5</code></strong> (na telefonie odśwież kartę dwa razy), aby przeglądarka pobrała nową wersję pamięci podręcznej PWA! Twoje zakładki, notatki i Gist Sync pozostają nietknięte.</li>
+          </ol>
+        </div>
       </div>
     `;
   }
@@ -1469,7 +1782,25 @@
       });
     });
 
-    // 5. Obróbka skrawaniem i Własna Wiki
+    // 5. Gwinty (wszystkie normy + rozpiska przejazdów!)
+    (window.CNCData?.threads?.list || []).forEach((th) => {
+      if (`${th.size} ${th.typeLabel} ${th.pitch} ${th.tpi ? th.tpi + ' tpi' : ''} ${th.note || ''} gwint przejazdy`.toLowerCase().includes(q)) {
+        results.push({
+          cat: 'Gwint & Przejazdy',
+          title: `${th.size} — ${th.typeLabel}`,
+          snippet: `d=${th.d} mm, P=${th.pitch} mm${th.tpi ? ' (' + th.tpi + ' TPI)' : ''}, Wiertło: Ø${th.drillCut.toFixed(2)} mm, h3=${th.h3} mm`,
+          action: () => {
+            uiState.machSubTab = 'threads';
+            uiState.threadFamFilter = 'ALL';
+            uiState.threadFilter = '';
+            navigate('machining');
+            CNCApp.loadThreadToPassCalc(th.id, true);
+          }
+        });
+      }
+    });
+
+    // 6. Obróbka skrawaniem i Własna Wiki
     (window.CNCData?.machining?.articles || []).forEach((a) => {
       if (`${a.title} ${a.summary} ${a.points.join(' ')}`.toLowerCase().includes(q)) {
         results.push({
@@ -1804,16 +2135,90 @@
       if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
     },
 
-    // Obróbka skrawaniem akcje
+    // Obróbka skrawaniem i Gwinty akcje
     setMachTab(t) { uiState.machSubTab = t; render(); },
+    openThreadsHub() {
+      uiState.machSubTab = 'threads';
+      navigate('machining');
+    },
     selectIsoSlot(idx) { uiState.isoActiveSlot = idx; render(); },
     setIsoSlotChar(idx, ch) { uiState.isoCodeSelected[idx] = ch; render(); },
     loadIsoPreset(arr) { uiState.isoCodeSelected = [...arr]; render(); },
     setThreadFilter(val) {
       uiState.threadFilter = val;
       render();
-      const inp = document.querySelector('#appContent input[type="search"]');
+      const inp = document.getElementById('threadSearchInput') || document.querySelector('#appContent input[type="search"]');
       if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+    },
+    setThreadFamFilter(fam) {
+      uiState.threadFamFilter = fam;
+      render();
+    },
+    setPitchTableDial(mode) {
+      uiState.pitchTableDialMode = mode;
+      render();
+    },
+    loadThreadToPassCalc(threadId, scrollToTopOfCalc) {
+      const thDb = window.CNCData.threads;
+      if (!thDb) return;
+      const found = thDb.list.find((x) => x.id === threadId);
+      if (!found) return;
+      const pc = uiState.passCalc;
+      pc.selectedThreadId = found.id;
+      pc.label = `${found.size} (P=${found.pitch} mm)`;
+      pc.d = found.d;
+      pc.pitch = found.pitch;
+      pc.angle = found.angle;
+      pc.boreD1 = found.D1;
+      pc.customH3 = pc.mode === 'ext' ? found.h3 : found.H1;
+      pc.passes = thDb.recommendPassCount(pc.customH3, pc.matFactor, found.angle <= 33);
+      pc.springPasses = found.pitch >= 1.5 ? 2 : 1;
+      render();
+      if (scrollToTopOfCalc) {
+        setTimeout(() => {
+          document.getElementById('threadPassCalcCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 40);
+        toast(`Wczytano rozpiskę przejazdów dla gwintu ${found.size}!`);
+      }
+    },
+    updatePassCalcField(field, val) {
+      const thDb = window.CNCData.threads;
+      const pc = uiState.passCalc;
+      pc[field] = val;
+      if (field === 'd' || field === 'pitch' || field === 'angle') {
+        pc.label = `Własny Ø${pc.d}×${pc.pitch} (${pc.angle}°)`;
+        pc.customH3 = 0; // wylicz automatycznie z kąta i skoku
+        pc.boreD1 = pc.angle <= 33 ? pc.d - pc.pitch : pc.d - 1.0825 * pc.pitch;
+      }
+      if (thDb && (field === 'pitch' || field === 'angle' || field === 'matFactor' || field === 'mode')) {
+        const found = thDb.list.find((x) => x.id === pc.selectedThreadId);
+        if (found && pc.d === found.d && pc.pitch === found.pitch) {
+          pc.customH3 = pc.mode === 'ext' ? found.h3 : found.H1;
+        }
+        const estH = pc.customH3 || (pc.pitch * 0.6134);
+        pc.passes = thDb.recommendPassCount(estH, pc.matFactor, pc.angle <= 33);
+      }
+      render();
+    },
+    copyThreadPassGcode() {
+      const txt = document.getElementById('threadPassGcodePre')?.textContent || '';
+      if (navigator.clipboard && txt) {
+        navigator.clipboard.writeText(txt);
+        toast('Skopiowano ręczny program przejazdów gwintowania!');
+      }
+    },
+    sendThreadPassToSim() {
+      const thDb = window.CNCData.threads;
+      if (!thDb) return;
+      const pc = uiState.passCalc;
+      const passRes = thDb.calculateThreadPasses({ ...pc, mode: 'ext' });
+      const len = Math.max(25, Math.abs(pc.zEnd) + 12);
+      pendingSimulatorPayload = {
+        code: passRes.gcodeSinumerik,
+        mode: 'lathe',
+        blank: { diameter: pc.d, length: len, zFront: 0 }
+      };
+      navigate('simulator');
     },
 
     // Szkolenia, Quiz i Własna Wiki
