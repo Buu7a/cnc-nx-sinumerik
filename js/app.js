@@ -740,7 +740,7 @@
           </div>
 
           <h4 style="margin:1rem 0 0.4rem; font-size:0.9rem;">Przykładowy kompletny program z użyciem ${escapeHtml(activeCycle.code)}:</h4>
-          <pre style="background:#080c14; padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-family:var(--font-mono); font-size:0.82rem; overflow-x:auto; margin:0;">${escapeHtml(activeCycle.example)}</pre>
+          <pre style="background:var(--bg-code); color:var(--text-code); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-code); font-family:var(--font-mono); font-size:0.82rem; overflow-x:auto; margin:0;">${escapeHtml(activeCycle.example)}</pre>
 
           ${renderPersonalNoteWidget(activeCycle.id, activeCycle.code)}
         </div>
@@ -1154,7 +1154,7 @@
                 ${pc.mode === 'ext' ? `<button class="btn btn-sm btn-primary" onclick="CNCApp.sendThreadPassToSim()">▶ Symuluj przejazdy w 3D (Tokarka)</button>` : ''}
               </div>
             </div>
-            <pre id="threadPassGcodePre" style="background:#080c14; padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-family:var(--font-mono); font-size:0.8rem; max-height:230px; overflow:auto; margin:0;">${escapeHtml(pc.cncDialect === 'sinumerik' ? passRes.gcodeSinumerik : passRes.gcodeFanuc)}</pre>
+            <pre id="threadPassGcodePre" style="background:var(--bg-code); color:var(--text-code); padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border-code); font-family:var(--font-mono); font-size:0.8rem; max-height:230px; overflow:auto; margin:0;">${escapeHtml(pc.cncDialect === 'sinumerik' ? passRes.gcodeSinumerik : passRes.gcodeFanuc)}</pre>
           </div>
         </div>
 
@@ -1430,7 +1430,7 @@
                   </div>
                   ${w.summary ? `<p style="font-size:0.86rem; color:var(--text-muted); margin-top:0;">${escapeHtml(w.summary)}</p>` : ''}
                   <div style="font-size:0.88rem; white-space:pre-line; line-height:1.6;">${formatInlineMd(w.content)}</div>
-                  ${w.codeExample ? `<pre style="background:#080c14; padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-family:var(--font-mono); font-size:0.82rem; margin-top:0.75rem; overflow-x:auto;">${escapeHtml(w.codeExample)}</pre>` : ''}
+                  ${w.codeExample ? `<pre style="background:var(--bg-code); color:var(--text-code); padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border-code); font-family:var(--font-mono); font-size:0.82rem; margin-top:0.75rem; overflow-x:auto;">${escapeHtml(w.codeExample)}</pre>` : ''}
                 </div>
               `).join('')}
         </div>

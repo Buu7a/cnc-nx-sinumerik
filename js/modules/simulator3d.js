@@ -1406,15 +1406,15 @@ G0 Z30 M30`
         <div class="sim-viewport-card">
           <div class="sim-canvas-container" id="simCanvasHost">
             <div class="sim-hud-dro">
-              <div style="font-size:0.68rem; color:var(--text-muted); margin-bottom:0.25rem; display:flex; justify-content:space-between;">
+              <div style="font-size:0.68rem; color:#94a3b8; margin-bottom:0.25rem; display:flex; justify-content:space-between;">
                 <span>SINUMERIK WCS (G54)</span>
-                <span id="droMotionTag" style="color:var(--accent-primary);">G0</span>
+                <span id="droMotionTag" style="color:#38bdf8; font-weight:700;">G0</span>
               </div>
               <div class="dro-axis dro-x"><span id="droLabelX">X:</span> <span id="droValX">0.000 mm</span></div>
               <div class="dro-axis dro-y" id="droRowY"><span>Y:</span> <span id="droValY">0.000 mm</span></div>
               <div class="dro-axis dro-z"><span>Z:</span> <span id="droValZ">35.000 mm</span></div>
-              <div style="border-top:1px solid var(--border-color); margin-top:0.35rem; padding-top:0.3rem; font-size:0.72rem; color:var(--text-muted);">
-                <div>T: <strong id="droValTool" style="color:var(--text-main);">FREZ_12</strong></div>
+              <div style="border-top:1px solid rgba(148,163,184,0.25); margin-top:0.35rem; padding-top:0.3rem; font-size:0.72rem; color:#cbd5e1;">
+                <div>T: <strong id="droValTool" style="color:#ffffff;">FREZ_12</strong></div>
                 <div>F: <span id="droValF">0</span> | S: <span id="droValS">0</span> rpm</div>
               </div>
             </div>

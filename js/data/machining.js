@@ -23,7 +23,7 @@
     {
       code: 'M',
       name: 'Stale nierdzewne i kwasoodporne (austenityczne, duplex)',
-      color: '#eab308',
+      color: '#ca8a04',
       examples: '1.4301 (AISI 304 / 0H18N9), 1.4404 (316L), 1.4462 (Duplex)',
       kc1: 2150,
       mc: 0.25,
