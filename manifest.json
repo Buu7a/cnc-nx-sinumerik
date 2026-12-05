@@ -1,0 +1,17 @@
+{
+  "name": "CNC / NX CAM / Sinumerik Knowledge & Sim Hub",
+  "short_name": "CNC·NX·Sinumerik",
+  "description": "Kompleksowe centrum wiedzy, szkolenia, kalkulatorów i symulacji 3D dla Obróbki Skrawaniem, Siemens NX CAM oraz Sinumerik.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#00bcd4",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='24' fill='%230b0f17'/%3E%3Ccircle cx='64' cy='64' r='44' fill='none' stroke='%2300bcd4' stroke-width='8' stroke-dasharray='18 8'/%3E%3Ccircle cx='64' cy='64' r='18' fill='%23f59e0b'/%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

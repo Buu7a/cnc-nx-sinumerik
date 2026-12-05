@@ -1,0 +1,1975 @@
+/* ==========================================================================
+   GŁÓWNY KONTROLER APLIKACJI (SPA ROUTER, GLOBAL SEARCH, MODUŁY WIKI I USTAWIEŃ)
+   ========================================================================== */
+(function () {
+  let currentRoute = 'dashboard';
+  let pendingSimulatorPayload = null;
+
+  // Stan lokalny widoków podrzędnych
+  const uiState = {
+    nxSubTab: 'ops', // 'ops' | 'fund' | 'map'
+    nxCatFilter: 'all',
+    nxSelectedOpId: 'op-cavity-mill',
+    nxSelectedNodeId: 'main',
+    nxParamSearch: '',
+
+    sinuSubTab: 'panel', // 'panel' | 'cycles' | 'wop' | 'gcodes'
+    sinuAreaId: 'machine',
+    sinuSkIndex: 0,
+    sinuMcpKeyId: 'auto',
+    sinuCycleFilter: 'all',
+    sinuSelectedCycleId: 'cycle83',
+    sinuWopMode: 'shopmill', // 'shopmill' | 'shopturn'
+    sinuGcodeFilter: '',
+
+    machSubTab: 'decoder', // 'decoder' | 'iso' | 'theory' | 'tables'
+    isoCodeSelected: ['C', 'N', 'M', 'G', '12', '04', '08', 'PM'],
+    isoActiveSlot: 0,
+    threadFilter: '',
+
+    trainSubTab: 'wiki', // 'wiki' | 'labs' | 'quiz'
+    quizAnswers: {},
+    quizSubmitted: false
+  };
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Bezpieczny literal JS wewnatrz atrybutu onclick='...'
+  function jsAttr(str) {
+    return escapeHtml(String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+  }
+
+  function formatInlineMd(str) {
+    return escapeHtml(str)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="form-mono" style="background:var(--bg-input); padding:0.1rem 0.35rem; border-radius:4px; color:var(--accent-primary);">$1</code>');
+  }
+
+  function toast(msg) {
+    const host = document.getElementById('toastContainer');
+    if (!host) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  function updateSidebarBadges() {
+    const s = window.CNCState.get();
+    const bEl = document.getElementById('badgeBookmarks');
+    if (bEl) bEl.textContent = String(s.bookmarks.length);
+    const nxEl = document.getElementById('badgeNxOps');
+    if (nxEl && window.CNCData?.nxCam) nxEl.textContent = String(window.CNCData.nxCam.operations.length);
+  }
+
+  function updateSyncIndicator(cfg) {
+    const dot = document.getElementById('syncDot');
+    const lbl = document.getElementById('syncLabel');
+    const sub = document.getElementById('syncSubLabel');
+    if (!dot || !lbl || !sub) return;
+    dot.className = 'sync-dot';
+    if (cfg.status === 'synced') {
+      dot.classList.add('synced');
+      lbl.textContent = 'Zsynchronizowano (Gist)';
+      sub.textContent = cfg.lastSyncAt ? `Ostatnio: ${new Date(cfg.lastSyncAt).toLocaleTimeString('pl-PL')}` : `Gist: ${cfg.gistId.slice(0, 8)}...`;
+    } else if (cfg.status === 'syncing') {
+      dot.classList.add('syncing');
+      lbl.textContent = 'Synchronizacja...';
+      sub.textContent = 'Łączenie z GitHub Gist API';
+    } else if (cfg.status === 'error') {
+      dot.classList.add('error');
+      lbl.textContent = 'Błąd synchronizacji';
+      sub.textContent = cfg.lastError || 'Sprawdź token w Ustawieniach';
+    } else {
+      lbl.textContent = 'Pamięć lokalna';
+      sub.textContent = 'Kliknij, by włączyć chmurę GitHub';
+    }
+  }
+
+  // ==========================================================================
+  // WIDGET OSOBISTEJ NOTATKI I ZAKŁADKI (DOSTĘPNY PRZY KAŻDYM WPISIE!)
+  // ==========================================================================
+  function renderBookmarkButton(item) {
+    const active = window.CNCState.isBookmarked(item.id);
+    const payload = encodeURIComponent(JSON.stringify(item)).replace(/'/g, '%27');
+    return `
+      <button class="btn btn-sm ${active ? 'btn-secondary' : ''}" onclick="CNCApp.toggleBookmarkEncoded('${payload}')">
+        ${active ? '⭐ W zakładkach' : '☆ Dodaj zakładkę'}
+      </button>
+    `;
+  }
+
+  function renderPersonalNoteWidget(itemId, labelTitle) {
+    const existing = window.CNCState.getNote(itemId);
+    return `
+      <div class="card" style="margin-top:1rem; background:var(--bg-surface-2); border-style:dashed;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.45rem;">
+          <strong style="font-size:0.84rem;">📝 Twoja prywatna notatka warsztatowa (${escapeHtml(labelTitle)})</strong>
+          <span style="font-size:0.73rem; color:var(--text-dim);">Synchronizowana między urządzeniami</span>
+        </div>
+        <textarea id="noteInput_${escapeHtml(itemId)}" class="form-textarea" rows="2" style="width:100%; font-size:0.84rem;" placeholder="Dopisz własne parametry z warsztatu, numer narzędzia na Twojej maszynie, pułapki postprocesora...">${escapeHtml(existing)}</textarea>
+        <div style="margin-top:0.45rem; display:flex; justify-content:flex-end;">
+          <button class="btn btn-sm btn-primary" onclick="CNCApp.saveNote('${escapeHtml(itemId)}')">💾 Zapisz notatkę</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // ==========================================================================
+  // 1. WIDOK: PULPIT & ZAKŁADKI (DASHBOARD)
+  // ==========================================================================
+  function renderDashboard(container) {
+    const s = window.CNCState.get();
+    const syncCfg = window.CNCSync.getConfig();
+    const noteKeys = Object.keys(s.notes || {});
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🏠 Centrum Wiedzy & Szkolenia: CNC · NX CAM · Sinumerik</h1>
+          <p class="page-desc">Twoja osobista, interaktywna encyklopedia obróbki skrawaniem, projektowania w Siemens NX CAM (NX 2412 + Klasyczny) oraz programowania i symulacji 3D Sinumerik (SinuTrain / ShopMill / ShopTurn).</p>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="CNCApp.navigate('simulator')">🧊 Otwórz Symulator 3D</button>
+          <button class="btn btn-secondary" onclick="CNCApp.openNewWikiModal()">＋ Dodaj własny wpis Wiki</button>
+        </div>
+      </div>
+
+      <!-- Kafelki szybkiego dostępu do głównych działów -->
+      <div class="grid-4" style="margin-bottom:1.25rem;">
+        <div class="card card-hover" style="cursor:pointer;" onclick="CNCApp.navigate('nxcam')">
+          <div style="font-size:1.5rem; margin-bottom:0.3rem;">💠</div>
+          <div style="font-weight:800; font-size:1.02rem;">Siemens NX CAM</div>
+          <div style="font-size:0.82rem; color:var(--text-muted); margin-top:0.2rem;">${window.CNCData.nxCam.operations.length} operacji + interaktywne drzewko Eksploratora (Bazowy, Poziomy, Strategia, Ruchy pomocnicze) w PL/EN.</div>
+        </div>
+        <div class="card card-hover" style="cursor:pointer;" onclick="CNCApp.navigate('sinumerik')">
+          <div style="font-size:1.5rem; margin-bottom:0.3rem;">🎛️</div>
+          <div style="font-weight:800; font-size:1.02rem;">Sinumerik & SinuTrain</div>
+          <div style="font-size:0.82rem; color:var(--text-muted); margin-top:0.2rem;">Klikalny panel sterowania Siemensa, encyklopedia i generator cykli CYCLE81–97, ShopMill i ShopTurn.</div>
+        </div>
+        <div class="card card-hover" style="cursor:pointer;" onclick="CNCApp.navigate('simulator')">
+          <div style="font-size:1.5rem; margin-bottom:0.3rem;">🧊</div>
+          <div style="font-weight:800; font-size:1.02rem;">Symulator 3D G-Code</div>
+          <div style="font-size:0.82rem; color:var(--text-muted); margin-top:0.2rem;">Bryłowe usuwanie materiału 3D (Frezarka + Tokarka), praca krokowa SBL i wykrywanie alarmów Sinumerik.</div>
+        </div>
+        <div class="card card-hover" style="cursor:pointer;" onclick="CNCApp.navigate('calculators')">
+          <div style="font-size:1.5rem; margin-bottom:0.3rem;">🧮</div>
+          <div style="font-weight:800; font-size:1.02rem;">Obróbka & Kalkulatory</div>
+          <div style="font-size:0.82rem; color:var(--text-muted); margin-top:0.2rem;">Dekoder płytek ISO, kalkulatory Vc/Vf/HSM/Ra/Pc, tabele gwintów i pasowań ISO oraz własny magazyn narzędzi.</div>
+        </div>
+      </div>
+
+      ${!syncCfg.token ? `
+        <div class="callout callout-warn" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.25rem;">
+          <div>
+            <strong>☁️ Chcesz widzieć ten sam stan (zakładki, notatki, historię wyszukiwań, programy i kolory) na telefonie, tablecie i laptopie po Wi-Fi?</strong><br/>
+            Połącz bezpłatną synchronizację <strong>GitHub Gist Sync</strong> na tym samym koncie GitHub, na którym umieścisz aplikację!
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="CNCApp.navigate('settings')">Skonfiguruj w 30 sekund →</button>
+        </div>
+      ` : ''}
+
+      <div class="grid-3">
+        <!-- ZAKŁADKI / ULUBIONE -->
+        <div class="card">
+          <div class="card-title">
+            <span>⭐ Twoje Zakładki (${s.bookmarks.length})</span>
+          </div>
+          ${s.bookmarks.length === 0
+            ? `<p style="font-size:0.84rem; color:var(--text-muted);">Brak zapisanych zakładek. Kliknij „☆ Dodaj zakładkę” przy dowolnej operacji NX, cyklu Sinumerik lub artykule, aby przypiąć go tutaj.</p>`
+            : s.bookmarks.map((b) => `
+                <div style="padding:0.55rem 0; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                  <div style="cursor:pointer;" onclick="CNCApp.openDeepItem('${escapeHtml(b.route)}', '${escapeHtml(b.subType || '')}', '${escapeHtml(b.targetId || '')}')">
+                    <span class="badge badge-primary" style="font-size:0.66rem;">${escapeHtml(b.category)}</span>
+                    <div style="font-weight:600; font-size:0.88rem; margin-top:0.15rem;">${escapeHtml(b.title)}</div>
+                  </div>
+                  <button class="btn btn-sm btn-icon" title="Usuń z zakładek" onclick="CNCApp.removeBookmarkById('${escapeHtml(b.id)}')">✕</button>
+                </div>
+              `).join('')}
+        </div>
+
+        <!-- OSTATNIO PRZEGLĄDANE & HISTORIA WYSZUKIWAŃ -->
+        <div class="card">
+          <div class="card-title">
+            <span>🕒 Ostatnio przeglądane i szukane</span>
+            ${s.searchHistory.length ? `<button class="btn btn-sm" onclick="CNCState.clearSearchHistory(); CNCApp.render();">Wyczyść</button>` : ''}
+          </div>
+          ${s.searchHistory.length > 0 ? `
+            <div style="margin-bottom:0.8rem;">
+              <div style="font-size:0.73rem; color:var(--text-dim); font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">Ostatnie wyszukiwania:</div>
+              <div style="display:flex; flex-wrap:wrap; gap:0.35rem;">
+                ${s.searchHistory.slice(0, 10).map((q) => `
+                  <span class="badge" style="cursor:pointer;" onclick="CNCApp.triggerSearch('${jsAttr(q)}')">🔍 ${escapeHtml(q)}</span>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div style="font-size:0.73rem; color:var(--text-dim); font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">Ostatnio otwierane tematy:</div>
+          ${s.recentItems.length === 0
+            ? `<p style="font-size:0.83rem; color:var(--text-muted);">Przeglądane operacje NX i cykle Sinumerik pojawią się automatycznie na tej liście na wszystkich Twoich urządzeniach.</p>`
+            : s.recentItems.slice(0, 6).map((r) => `
+                <div style="padding:0.42rem 0; border-bottom:1px solid var(--border-color); cursor:pointer; font-size:0.84rem;" onclick="CNCApp.openDeepItem('${escapeHtml(r.route)}', '${escapeHtml(r.subType || '')}', '${escapeHtml(r.targetId || '')}')">
+                  <span style="color:var(--accent-primary); font-weight:600;">${escapeHtml(r.category)}:</span> ${escapeHtml(r.title)}
+                </div>
+              `).join('')}
+        </div>
+
+        <!-- WŁASNE WPISY WIKI & NOTATKI -->
+        <div class="card">
+          <div class="card-title">
+            <span>📚 Własna Wiki (${s.customWiki.length}) & Notatki (${noteKeys.length})</span>
+            <button class="btn btn-sm btn-secondary" onclick="CNCApp.openNewWikiModal()">＋ Nowy</button>
+          </div>
+          ${s.customWiki.slice(0, 4).map((w) => `
+            <div style="padding:0.5rem 0; border-bottom:1px solid var(--border-color); cursor:pointer;" onclick="CNCApp.navigate('training'); CNCApp.setTrainTab('wiki');">
+              <div style="font-weight:600; font-size:0.88rem;">${escapeHtml(w.title)}</div>
+              <div style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(w.summary || '')}</div>
+            </div>
+          `).join('')}
+          ${s.savedPrograms.length > 0 ? `
+            <div style="margin-top:0.75rem; font-size:0.8rem; color:var(--text-muted);">
+              💾 Zapisane własne programy G-code: <strong>${s.savedPrograms.length}</strong>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  // ==========================================================================
+  // 2. WIDOK: SIEMENS NX CAM (KOMPENDIUM + DRZEWKO EKSPLORATORA PL/EN)
+  // ==========================================================================
+  function formatNxTitle(pl, en, langMode) {
+    if (langMode === 'pl') return pl;
+    if (langMode === 'en') return en;
+    return `${pl} (${en})`;
+  }
+
+  function renderNxCam(container) {
+    const nx = window.CNCData.nxCam;
+    const theme = window.CNCState.get().theme;
+    const lang = theme.nxLang || 'both';
+    const dlgStyle = theme.nxDialogStyle || 'explorer';
+
+    const filteredOps = uiState.nxCatFilter === 'all'
+      ? nx.operations
+      : nx.operations.filter((op) => op.category === uiState.nxCatFilter);
+
+    let activeOp = nx.operations.find((o) => o.id === uiState.nxSelectedOpId) || filteredOps[0] || nx.operations[0];
+    if (!filteredOps.some((o) => o.id === activeOp.id) && filteredOps.length > 0) {
+      activeOp = filteredOps[0];
+      uiState.nxSelectedOpId = activeOp.id;
+    }
+
+    let activeNode = activeOp.explorerNodes.find((n) => n.id === uiState.nxSelectedNodeId) || activeOp.explorerNodes[0];
+
+    // Filtrowanie parametrów wewnątrz okna operacji NX!
+    const pQuery = uiState.nxParamSearch.trim().toLowerCase();
+    let matchingParamsAcrossAllNodes = [];
+    if (pQuery.length >= 2) {
+      activeOp.explorerNodes.forEach((nd) => {
+        nd.groups.forEach((gr) => {
+          gr.params.forEach((p) => {
+            const hay = `${p.pl} ${p.en} ${p.values} ${p.desc} ${p.rec}`.toLowerCase();
+            if (hay.includes(pQuery)) {
+              matchingParamsAcrossAllNodes.push({ node: nd, group: gr, param: p });
+            }
+          });
+        });
+      });
+    }
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">💠 Siemens NX CAM — Operacje i Drzewko Ustawień</h1>
+          <p class="page-desc">Kompletna dokumentacja operacji frezarskich 2.5D/3D/5X, wiertarskich i tokarskich wraz z interaktywnym oknem Eksploratora NX 2412 (opis każdej zakładki i każdego parametru bez szukania w sieci).</p>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:0.55rem; align-items:center;">
+          <div>
+            <div style="font-size:0.68rem; color:var(--text-dim); margin-bottom:2px;">Język nazw NX CAM:</div>
+            <div class="seg-group">
+              <button class="seg-btn ${lang === 'both' ? 'active' : ''}" onclick="CNCApp.setNxPrefs('both', null)">PL + EN</button>
+              <button class="seg-btn ${lang === 'pl' ? 'active' : ''}" onclick="CNCApp.setNxPrefs('pl', null)">Tylko PL</button>
+              <button class="seg-btn ${lang === 'en' ? 'active' : ''}" onclick="CNCApp.setNxPrefs('en', null)">Tylko EN</button>
+            </div>
+          </div>
+          <div>
+            <div style="font-size:0.68rem; color:var(--text-dim); margin-bottom:2px;">Układ okna operacji:</div>
+            <div class="seg-group">
+              <button class="seg-btn ${dlgStyle === 'explorer' ? 'active' : ''}" onclick="CNCApp.setNxPrefs(null, 'explorer')">Nowy Eksplorator (NX 2412)</button>
+              <button class="seg-btn ${dlgStyle === 'classic' ? 'active' : ''}" onclick="CNCApp.setNxPrefs(null, 'classic')">+ Ścieżki Klasyczne</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn ${uiState.nxSubTab === 'ops' ? 'active' : ''}" onclick="CNCApp.setNxSubTab('ops')">🛠️ Katalog Operacji & Okno Ustawień (${nx.operations.length})</button>
+        <button class="tab-btn ${uiState.nxSubTab === 'fund' ? 'active' : ''}" onclick="CNCApp.setNxSubTab('fund')">🧭 Setup: WORKPIECE, MCS, 3D IPW & Nawigatory</button>
+        <button class="tab-btn ${uiState.nxSubTab === 'map' ? 'active' : ''}" onclick="CNCApp.setNxSubTab('map')">🔄 Mapa: Nowy NX 2412 ↔ Stary Interfejs NX</button>
+      </div>
+
+      ${uiState.nxSubTab === 'ops' ? `
+        <!-- Filtr grup typów operacji NX -->
+        <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.9rem;">
+          ${[
+            ['all', 'Wszystkie typy'],
+            ['mill_planar', 'mill_planar (2.5D Planarne)'],
+            ['mill_contour', 'mill_contour (3D / Zgrubne / Powierzchnie)'],
+            ['hole_making', 'hole_making (Otwory i Gwinty)'],
+            ['turning', 'turning (Toczenie CNC)'],
+            ['mill_multi-axis', 'mill_multi-axis (4 / 5-Osiowe)'],
+            ['cam_legacy', 'Fazowanie i Gratowanie'],
+            ['probing', 'probing (Sondy Pomiarowe i GMC)']
+          ].map(([catId, catName]) => `
+            <button class="btn btn-sm ${uiState.nxCatFilter === catId ? 'btn-primary' : ''}" onclick="CNCApp.setNxCat('${catId}')">${catName}</button>
+          `).join('')}
+        </div>
+
+        <!-- Lista kafelków operacji w wybranej kategorii -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(235px, 1fr)); gap:0.55rem; margin-bottom:1.15rem;">
+          ${filteredOps.map((op) => {
+            const isSel = op.id === activeOp.id;
+            return `
+              <div class="card" style="padding:0.68rem 0.85rem; cursor:pointer; border-color:${isSel ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${isSel ? 'rgba(var(--accent-primary-rgb), 0.11)' : 'var(--bg-surface)'};" onclick="CNCApp.selectNxOp('${op.id}')">
+                <div style="display:flex; align-items:center; gap:0.45rem; font-weight:700; font-size:0.86rem;">
+                  <span>${op.icon}</span>
+                  <span>${escapeHtml(formatNxTitle(op.namePl, op.nameEn, lang))}</span>
+                </div>
+                <div style="font-size:0.71rem; color:var(--text-dim); font-family:var(--font-mono); margin-top:0.2rem;">${escapeHtml(op.category)} → ${escapeHtml(op.subtypeCode)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <!-- KARTA OPISU WYBRANEJ OPERACJI -->
+        <div class="card" style="margin-bottom:1.1rem;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.7rem;">
+            <div>
+              <span class="badge badge-primary badge-mono">${escapeHtml(activeOp.category)} / ${escapeHtml(activeOp.subtypeCode)}</span>
+              <h2 style="margin:0.35rem 0 0; font-size:1.3rem;">${activeOp.icon} ${escapeHtml(formatNxTitle(activeOp.namePl, activeOp.nameEn, lang))}</h2>
+            </div>
+            ${renderBookmarkButton({
+              id: activeOp.id,
+              category: 'NX CAM',
+              title: `${activeOp.namePl} (${activeOp.nameEn})`,
+              route: 'nxcam',
+              subType: 'op',
+              targetId: activeOp.id
+            })}
+          </div>
+
+          <div class="grid-2" style="gap:0.9rem; margin-bottom:0.75rem;">
+            <div style="background:var(--bg-surface-2); padding:0.8rem; border-radius:var(--radius-sm);">
+              <div style="font-weight:700; font-size:0.82rem; color:var(--accent-primary); margin-bottom:0.25rem;">🎯 Do czego najlepiej wykorzystać?</div>
+              <div style="font-size:0.87rem;">${escapeHtml(activeOp.bestFor)}</div>
+            </div>
+            <div style="background:var(--bg-surface-2); padding:0.8rem; border-radius:var(--radius-sm);">
+              <div style="font-weight:700; font-size:0.82rem; color:var(--accent-secondary); margin-bottom:0.25rem;">⚙️ Co robi i jak działa ścieżka?</div>
+              <div style="font-size:0.87rem;">${escapeHtml(activeOp.whatItDoes)}</div>
+            </div>
+          </div>
+
+          <div style="font-size:0.85rem; margin-bottom:0.55rem;"><strong>🔧 Zalecane narzędzia:</strong> <span style="color:var(--text-muted);">${escapeHtml(activeOp.tools)}</span></div>
+
+          <div class="callout callout-warn" style="margin-bottom:0;">
+            <strong>💡 Wskazówki praktyczne i pułapki z instrukcji NX CAM:</strong>
+            <ul style="margin:0.35rem 0 0; padding-left:1.2rem;">
+              ${activeOp.tipsAndTraps.map((t) => `<li style="margin-bottom:0.25rem;">${escapeHtml(t)}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+
+        <!-- INTERAKTYWNE OKNO DIALOGOWE OPERACJI NX CAM (DRZEWKO PO LEWEJ + WSZYSTKIE PARAMETRY PO PRAWEJ!) -->
+        <div class="nx-dialog-window">
+          <div class="nx-dialog-titlebar">
+            <span>⚙️ Okno parametrów NX CAM: ${escapeHtml(formatNxTitle(activeOp.namePl, activeOp.nameEn, lang))}</span>
+            <span style="font-size:0.75rem; opacity:0.85; font-family:var(--font-mono);">Kliknij dowolny węzeł z lewego drzewka lub filtruj parametry</span>
+          </div>
+
+          <div class="nx-dialog-body">
+            <!-- LEWE DRZEWKO EKSPLORATORA NX 2412 -->
+            <div class="nx-explorer-tree">
+              <input
+                type="search"
+                class="form-input"
+                style="font-size:0.78rem; padding:0.38rem 0.55rem; margin-bottom:0.35rem;"
+                placeholder="🔍 Szukaj w tej operacji..."
+                value="${escapeHtml(uiState.nxParamSearch)}"
+                oninput="CNCApp.setNxParamSearch(this.value)"
+              />
+              ${activeOp.explorerNodes.map((nd) => `
+                <div class="nx-tree-node ${!pQuery && nd.id === activeNode.id ? 'active' : ''}" onclick="CNCApp.selectNxNode('${nd.id}')">
+                  <span>▸</span>
+                  <span>${escapeHtml(formatNxTitle(nd.pl, nd.en, lang))}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- PRAWA CZĘŚĆ Z DOKŁADNYM OPISEM WSZYSTKICH OPCJI W DANEJ ZAKŁADCE -->
+            <div class="nx-params-pane">
+              ${pQuery.length >= 2 ? `
+                <div style="margin-bottom:0.8rem; font-weight:700; color:var(--accent-primary);">
+                  Wyniki wyszukiwania parametru „${escapeHtml(uiState.nxParamSearch)}” we wszystkich zakładkach (${matchingParamsAcrossAllNodes.length}):
+                </div>
+                ${matchingParamsAcrossAllNodes.length === 0
+                  ? `<p style="color:var(--text-muted);">Nie znaleziono takiego parametru w bieżącej operacji.</p>`
+                  : matchingParamsAcrossAllNodes.map(({ node, group, param }) => `
+                      <div class="nx-param-group">
+                        <div class="nx-param-group-header">
+                          <span>${escapeHtml(node.pl)} (${escapeHtml(node.en)}) → ${escapeHtml(group.titlePl)}</span>
+                        </div>
+                        <div class="nx-param-row">
+                          <div>
+                            <div class="nx-param-name">${escapeHtml(formatNxTitle(param.pl, param.en, lang))}</div>
+                            <span class="nx-param-en">Wartości: ${escapeHtml(param.values)}</span>
+                          </div>
+                          <div>
+                            <div class="nx-param-desc">${escapeHtml(param.desc)}</div>
+                            <span class="nx-param-rec">✓ Zalecane: ${escapeHtml(param.rec)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    `).join('')}
+              ` : `
+                <div style="margin-bottom:0.9rem; padding-bottom:0.7rem; border-bottom:1px solid var(--border-color);">
+                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                    <h3 style="margin:0; font-size:1.1rem;">📂 Węzeł: ${escapeHtml(formatNxTitle(activeNode.pl, activeNode.en, lang))}</h3>
+                    ${dlgStyle === 'classic' || lang === 'both'
+                      ? `<span class="badge badge-mono" title="Lokalizacja tej grupy w klasycznym oknie dialogowym starszego NX">Klasyczny NX: ${escapeHtml(activeNode.classicEn)}</span>`
+                      : ''}
+                  </div>
+                  <p style="margin:0.35rem 0 0; font-size:0.86rem; color:var(--text-muted);">${escapeHtml(activeNode.summary)}</p>
+                </div>
+
+                ${activeNode.groups.map((gr) => `
+                  <div class="nx-param-group">
+                    <div class="nx-param-group-header">
+                      <span>▾ ${escapeHtml(formatNxTitle(gr.titlePl, gr.titleEn, lang))}</span>
+                    </div>
+                    ${gr.params.map((p) => `
+                      <div class="nx-param-row">
+                        <div>
+                          <div class="nx-param-name">${escapeHtml(lang === 'en' ? p.en : p.pl)}</div>
+                          ${lang !== 'pl' ? `<span class="nx-param-en">EN: ${escapeHtml(p.en)}</span>` : ''}
+                          <span class="nx-param-en" style="color:var(--accent-primary); margin-top:0.2rem;">Opcje: ${escapeHtml(p.values)}</span>
+                        </div>
+                        <div>
+                          <div class="nx-param-desc">${escapeHtml(p.desc)}</div>
+                          <span class="nx-param-rec">✓ Zalecenie: ${escapeHtml(p.rec)}</span>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `).join('')}
+              `}
+            </div>
+          </div>
+        </div>
+
+        ${renderPersonalNoteWidget(activeOp.id, activeOp.namePl)}
+      ` : ''}
+
+      ${uiState.nxSubTab === 'fund' ? `
+        <div class="grid-2">
+          ${nx.fundamentals.map((f) => `
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:start; gap:0.5rem; margin-bottom:0.5rem;">
+                <div>
+                  <span class="badge badge-primary">${escapeHtml(f.badge)}</span>
+                  <h3 style="margin:0.35rem 0 0; font-size:1.08rem;">${escapeHtml(formatNxTitle(f.titlePl, f.titleEn, lang))}</h3>
+                </div>
+                ${renderBookmarkButton({ id: f.id, category: 'NX Setup', title: f.titlePl, route: 'nxcam', subType: 'fund', targetId: f.id })}
+              </div>
+              <p style="font-size:0.87rem; color:var(--text-muted);">${escapeHtml(f.summary)}</p>
+              <ul style="padding-left:1.15rem; font-size:0.86rem; display:flex; flex-direction:column; gap:0.45rem;">
+                ${f.details.map((d) => `<li>${formatInlineMd(d)}</li>`).join('')}
+              </ul>
+              ${renderPersonalNoteWidget(f.id, f.titlePl)}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.nxSubTab === 'map' ? `
+        <div class="card">
+          <div class="card-title">🔄 Porównanie: Nowe Drzewko Eksploratora (NX 2212 / 2412) ↔ Klasyczne Okno Dialogowe (NX 12 / 1899)</div>
+          <p style="font-size:0.86rem; color:var(--text-muted); margin-top:0;"> przydatne, gdy w pracy lub na tutorialu na YouTube widzisz klasyczny interfejs z przyciskami <em>Cutting Parameters / Non Cutting Moves</em>, a pracujesz na nowym interfejsie Eksploratora NX 2412 (lub odwrotnie).</p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Węzeł w NX 2412 (Polski)</th>
+                  <th>Węzeł w NX 2412 (Angielski)</th>
+                  <th>Gdzie to było w Klasycznym NX?</th>
+                  <th>Zawartość i rola technologiczna</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${nx.uiMapping.map((m) => `
+                  <tr>
+                    <td><strong>${escapeHtml(m.explorerPl)}</strong></td>
+                    <td class="form-mono">${escapeHtml(m.explorerEn)}</td>
+                    <td class="form-mono" style="color:var(--accent-secondary);">${escapeHtml(m.classicPath)}</td>
+                    <td style="color:var(--text-muted);">${escapeHtml(m.role)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // ==========================================================================
+  // 3. WIDOK: SINUMERIK & SINUTRAIN (PANEL + CYKLE + SHOPMILL/SHOPTURN + KODY G)
+  // ==========================================================================
+  function renderSinumerik(container) {
+    const panelData = window.CNCData.sinumerikPanel;
+    const cycles = window.CNCData.sinumerikCycles;
+    const wop = window.CNCData.shopMillTurn;
+
+    const activeArea = panelData.operatingAreas.find((a) => a.id === uiState.sinuAreaId) || panelData.operatingAreas[0];
+    const activeSk = activeArea.vSoftkeys[uiState.sinuSkIndex] || activeArea.vSoftkeys[0];
+    const activeMcp = panelData.mcpKeys.find((k) => k.id === uiState.sinuMcpKeyId) || panelData.mcpKeys[0];
+
+    const filteredCycles = uiState.sinuCycleFilter === 'all'
+      ? cycles
+      : cycles.filter((c) => c.group === uiState.sinuCycleFilter);
+    const activeCycle = cycles.find((c) => c.id === uiState.sinuSelectedCycleId) || filteredCycles[0] || cycles[0];
+
+    const gFilter = uiState.sinuGcodeFilter.trim().toLowerCase();
+    const filteredGcodes = gFilter
+      ? panelData.gcodes.filter((g) => `${g.code} ${g.group} ${g.title} ${g.syntax} ${g.desc}`.toLowerCase().includes(gFilter))
+      : panelData.gcodes;
+
+    const wopList = uiState.sinuWopMode === 'shopmill' ? wop.shopMill : wop.shopTurn;
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🎛️ Sinumerik & SinuTrain — Panel, Cykle, ShopMill i ShopTurn</h1>
+          <p class="page-desc">Interaktywna makieta panelu sterowania Siemens Sinumerik Operate (828D / 840D sl) oraz klasycznego HMI, pełny katalog cykli z generatorem kodu oraz opis każdego okienka w ShopMill i ShopTurn.</p>
+        </div>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn ${uiState.sinuSubTab === 'panel' ? 'active' : ''}" onclick="CNCApp.setSinuTab('panel')">🖥️ Panel SinuTrain (Klikalne Okna & Przyciski)</button>
+        <button class="tab-btn ${uiState.sinuSubTab === 'cycles' ? 'active' : ''}" onclick="CNCApp.setSinuTab('cycles')">🔁 Cykle Sinumerik + Generator (${cycles.length})</button>
+        <button class="tab-btn ${uiState.sinuSubTab === 'wop' ? 'active' : ''}" onclick="CNCApp.setSinuTab('wop')">🛠️ ShopMill & ShopTurn (Okienka WOP)</button>
+        <button class="tab-btn ${uiState.sinuSubTab === 'gcodes' ? 'active' : ''}" onclick="CNCApp.setSinuTab('gcodes')">📖 Kody G, M i Składnia Sinumerik</button>
+      </div>
+
+      ${uiState.sinuSubTab === 'panel' ? `
+        <div class="callout" style="margin-top:0; margin-bottom:1rem;">
+          👆 <strong>Klikaj bezpośrednio w dolne obszary ekranu SinuTrain</strong> (Machine, Parameters, Program...), <strong>boczne przyciski softkey</strong> po prawej stronie ekranu oraz <strong>klawisze pulpitu maszynowego MCP</strong> na dole, aby przeczytać dokładny opis działania każdego okna!
+        </div>
+
+        <!-- INTERAKTYWNA MAKIETA EKRANU SINUTRAIN / SINUMERIK OPERATE -->
+        <div class="sinu-frame" style="margin-bottom:1.15rem;">
+          <!-- Górny pasek statusu Sinumerik -->
+          <div class="sinu-topbar">
+            <div class="sinu-top-cell"><strong>⚡ SIEMENS</strong> | ${escapeHtml(activeArea.modeBadge)}</div>
+            <div class="sinu-top-cell">CHAN1 | SBL / ROV</div>
+            <div class="sinu-top-cell">NC/WKS/MATRYCA_1/ZADANIE.MPF</div>
+            <div class="sinu-top-cell" style="border-right:none;">Brak aktywnych alarmów</div>
+          </div>
+
+          <div class="sinu-screen-grid">
+            <!-- Główna zawartość ekranu zależna od wybranego obszaru -->
+            <div class="sinu-main-display">
+              <div style="background:#0284c7; color:#fff; padding:0.42rem 0.7rem; font-weight:700; font-size:0.86rem; border-radius:3px; display:flex; justify-content:space-between;">
+                <span>Obszar: ${escapeHtml(activeArea.label)} — ${escapeHtml(activeArea.labelPl)}</span>
+                <span style="font-size:0.74rem; opacity:0.9;">Klasyczny HMI: ${escapeHtml(activeArea.classicLabel)}</span>
+              </div>
+              <div style="font-size:0.84rem; color:#1e293b; line-height:1.45;">${escapeHtml(activeArea.overview)}</div>
+
+              <div class="grid-2" style="gap:0.55rem;">
+                ${activeArea.screenBlocks.map((b) => `
+                  <div class="sinu-dro-box">
+                    <div style="font-weight:700; font-size:0.8rem; color:#0369a1; margin-bottom:0.2rem;">▪ ${escapeHtml(b.title)}</div>
+                    <div style="font-size:0.77rem; color:#334155; font-family:var(--font-sans);">${formatInlineMd(b.desc)}</div>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Szczegóły wybranego bocznego klawisza Softkey -->
+              <div style="margin-top:auto; background:#fffbeb; border:2px solid #f59e0b; border-radius:4px; padding:0.65rem 0.8rem; color:#1e293b;">
+                <div style="font-weight:800; font-size:0.86rem; color:#b45309;">👉 Wybrany przycisk boczny: [${escapeHtml(activeSk.label.replace('\n', ' '))}] — ${escapeHtml(activeSk.title)}</div>
+                <div style="font-size:0.82rem; margin-top:0.25rem;">${formatInlineMd(activeSk.desc)}</div>
+              </div>
+            </div>
+
+            <!-- Pionowe klawisze Softkey (po prawej stronie ekranu Siemensa) -->
+            <div class="sinu-v-softkeys">
+              ${Array.from({ length: 8 }).map((_, idx) => {
+                const sk = activeArea.vSoftkeys[idx];
+                if (!sk) return `<div class="sinu-sk" style="opacity:0.4; cursor:default;">—</div>`;
+                return `
+                  <button class="sinu-sk ${idx === uiState.sinuSkIndex ? 'active' : ''}" onclick="CNCApp.selectSinuSk(${idx})">
+                    ${escapeHtml(sk.label).replace('\n', '<br/>')}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Poziome dolne klawisze obszarów operacyjnych (Operating Areas) -->
+          <div class="sinu-h-softkeys">
+            ${panelData.operatingAreas.map((ar) => `
+              <button class="sinu-sk ${ar.id === activeArea.id ? 'active' : ''}" onclick="CNCApp.selectSinuArea('${ar.id}')">
+                ${escapeHtml(ar.label)}
+              </button>
+            `).join('')}
+            <div class="sinu-sk" onclick="CNCApp.setSinuTab('wop')">ShopMill /<br/>ShopTurn</div>
+            <div class="sinu-sk" onclick="CNCApp.navigate('simulator')">3D Sim<br/>Execute</div>
+          </div>
+
+          <!-- Dolny Pulpit Maszynowy Operatora MCP -->
+          <div class="sinu-mcp-bar">
+            <span style="font-size:0.74rem; color:#9ca3af; font-weight:700; margin-right:0.35rem;">PULPIT MCP:</span>
+            ${panelData.mcpKeys.map((mk) => `
+              <button class="mcp-key ${mk.type === 'start' ? 'start' : mk.type === 'stop' ? 'stop' : ''} ${mk.id === activeMcp.id ? 'active' : ''}" onclick="CNCApp.selectSinuMcp('${mk.id}')">
+                ${escapeHtml(mk.label)}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.25rem;">🎛️ Działanie wybranego klawisza pulpitu MCP: [${escapeHtml(activeMcp.label)}]</div>
+          <div style="font-size:0.88rem;">${escapeHtml(activeMcp.desc)}</div>
+        </div>
+      ` : ''}
+
+      ${uiState.sinuSubTab === 'cycles' ? `
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.9rem;">
+          <button class="btn btn-sm ${uiState.sinuCycleFilter === 'all' ? 'btn-primary' : ''}" onclick="CNCApp.setSinuCycleFilter('all')">Wszystkie cykle</button>
+          <button class="btn btn-sm ${uiState.sinuCycleFilter === 'drilling' ? 'btn-primary' : ''}" onclick="CNCApp.setSinuCycleFilter('drilling')">🔩 Wiercenie, Gwintowanie & Szyki</button>
+          <button class="btn btn-sm ${uiState.sinuCycleFilter === 'milling' ? 'btn-primary' : ''}" onclick="CNCApp.setSinuCycleFilter('milling')">🌀 Cykle Frezarskie & 3D HSM</button>
+          <button class="btn btn-sm ${uiState.sinuCycleFilter === 'turning' ? 'btn-primary' : ''}" onclick="CNCApp.setSinuCycleFilter('turning')">🔄 Cykle Tokarskie</button>
+          <button class="btn btn-sm ${uiState.sinuCycleFilter === 'probing' ? 'btn-primary' : ''}" onclick="CNCApp.setSinuCycleFilter('probing')">📡 Cykle Pomiarowe Sondą 3D</button>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:1.1rem; grid-template-columns:repeat(auto-fill, minmax(225px, 1fr)); gap:0.55rem;">
+          ${filteredCycles.map((c) => `
+            <div class="card" style="padding:0.65rem 0.85rem; cursor:pointer; border-color:${c.id === activeCycle.id ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${c.id === activeCycle.id ? 'rgba(var(--accent-primary-rgb),0.12)' : 'var(--bg-surface)'};" onclick="CNCApp.selectSinuCycle('${c.id}')">
+              <div class="form-mono" style="font-weight:800; color:var(--accent-primary); font-size:0.92rem;">${escapeHtml(c.code)}</div>
+              <div style="font-size:0.8rem; color:var(--text-main); margin-top:0.15rem;">${escapeHtml(c.title)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:start; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.65rem;">
+            <div>
+              <span class="badge badge-primary">${escapeHtml(activeCycle.groupLabel)}</span>
+              <h2 style="margin:0.3rem 0 0; font-size:1.3rem;" class="form-mono">${escapeHtml(activeCycle.code)} — ${escapeHtml(activeCycle.title)}</h2>
+            </div>
+            <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+              <button class="btn btn-sm btn-primary" onclick="CNCApp.sendCycleExampleToSim('${activeCycle.id}')">▶ Przetestuj przykład w Symulatorze 3D</button>
+              ${renderBookmarkButton({ id: activeCycle.id, category: 'Sinumerik Cykl', title: `${activeCycle.code} — ${activeCycle.title}`, route: 'sinumerik', subType: 'cycle', targetId: activeCycle.id })}
+            </div>
+          </div>
+
+          <div style="background:var(--bg-input); padding:0.6rem 0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); font-family:var(--font-mono); font-size:0.84rem; color:var(--accent-secondary); margin-bottom:0.75rem;">
+            Składnia: ${escapeHtml(activeCycle.syntax)}
+          </div>
+
+          <p style="font-size:0.88rem;">${formatInlineMd(activeCycle.summary)}</p>
+          <div class="callout callout-warn">💡 <strong>Wskazówka technologiczna:</strong> ${formatInlineMd(activeCycle.tips)}</div>
+
+          <!-- INTERAKTYWNY TABELARYCZNY GENERATOR WYWOŁANIA CYKLU -->
+          <h3 style="font-size:1rem; margin:1.1rem 0 0.55rem;">⚡ Interaktywna tabela wszystkich parametrów + Generator bloku NC</h3>
+          <div class="table-wrap" style="margin-bottom:0.85rem;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Parametr</th>
+                  <th>Wartość do generatora</th>
+                  <th>Jednostka / Zakres</th>
+                  <th>Dokładny opis znaczenia w Sinumeriku</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${activeCycle.params.map((p, idx) => `
+                  <tr>
+                    <td class="form-mono"><strong style="color:var(--accent-primary);">${escapeHtml(p.name)}</strong><div style="font-family:var(--font-sans); font-size:0.75rem; color:var(--text-main);">${escapeHtml(p.label)}</div></td>
+                    <td><input type="text" class="form-input form-mono cyc-gen-input" data-idx="${idx}" style="width:120px; padding:0.32rem 0.5rem; font-size:0.82rem;" value="${escapeHtml(p.def)}" oninput="CNCApp.updateCycleGenerator('${activeCycle.id}')" /></td>
+                    <td class="form-mono" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.unit)}</td>
+                    <td style="font-size:0.83rem; color:var(--text-muted);">${formatInlineMd(p.desc)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div style="background:var(--bg-input); padding:0.8rem; border-radius:var(--radius-sm); border:1px solid var(--accent-primary); display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+            <code id="generatedCycleCall" class="form-mono" style="font-size:0.88rem; color:var(--accent-primary); word-break:break-all;"></code>
+            <button class="btn btn-sm btn-secondary" onclick="CNCApp.copyGeneratedCycle()">📋 Kopiuj wywołanie cyklu</button>
+          </div>
+
+          <h4 style="margin:1rem 0 0.4rem; font-size:0.9rem;">Przykładowy kompletny program z użyciem ${escapeHtml(activeCycle.code)}:</h4>
+          <pre style="background:#080c14; padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-family:var(--font-mono); font-size:0.82rem; overflow-x:auto; margin:0;">${escapeHtml(activeCycle.example)}</pre>
+
+          ${renderPersonalNoteWidget(activeCycle.id, activeCycle.code)}
+        </div>
+      ` : ''}
+
+      ${uiState.sinuSubTab === 'wop' ? `
+        <div class="card" style="margin-bottom:1.1rem;">
+          <div class="card-title">
+            <span>Zasady programowania warsztatowego WOP (ShopMill & ShopTurn)</span>
+            <div class="seg-group">
+              <button class="seg-btn ${uiState.sinuWopMode === 'shopmill' ? 'active' : ''}" onclick="CNCApp.setWopMode('shopmill')">🟦 ShopMill (Frezarka)</button>
+              <button class="seg-btn ${uiState.sinuWopMode === 'shopturn' ? 'active' : ''}" onclick="CNCApp.setWopMode('shopturn')">🔄 ShopTurn (Tokarka)</button>
+            </div>
+          </div>
+          <p style="font-size:0.87rem; color:var(--text-muted); margin-top:0;">${formatInlineMd(wop.concepts.intro)}</p>
+          <div class="grid-2" style="gap:0.85rem;">
+            <div style="background:var(--bg-surface-2); padding:0.75rem; border-radius:var(--radius-sm);">
+              <strong style="font-size:0.84rem; color:var(--accent-primary);">3-częściowa budowa programu WOP:</strong>
+              <ul style="margin:0.35rem 0 0; padding-left:1.15rem; font-size:0.82rem;">
+                ${wop.concepts.structure.map((s) => `<li style="margin-bottom:0.3rem;"><strong>${escapeHtml(s.step)}:</strong> ${formatInlineMd(s.desc)}</li>`).join('')}
+              </ul>
+            </div>
+            <div style="background:var(--bg-surface-2); padding:0.75rem; border-radius:var(--radius-sm);">
+              <strong style="font-size:0.84rem; color:var(--accent-secondary);">Stałe klawisze boczne w każdym okienku:</strong>
+              <ul style="margin:0.35rem 0 0; padding-left:1.15rem; font-size:0.82rem;">
+                ${wop.concepts.softkeys.map((k) => `<li style="margin-bottom:0.3rem;"><strong>${escapeHtml(k.key)}:</strong> ${formatInlineMd(k.desc)}</li>`).join('')}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:1rem;">
+          ${wopList.map((win) => `
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:start; gap:0.5rem; flex-wrap:wrap;">
+                <div>
+                  <span class="badge badge-secondary">${escapeHtml(win.tab)}</span>
+                  <h3 style="margin:0.3rem 0 0.2rem; font-size:1.12rem;">${escapeHtml(win.title)}</h3>
+                  <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.65rem;">${escapeHtml(win.subtitle)} — <em>${escapeHtml(win.whenToUse)}</em></div>
+                </div>
+                ${renderBookmarkButton({ id: win.id, category: uiState.sinuWopMode === 'shopmill' ? 'ShopMill' : 'ShopTurn', title: win.title, route: 'sinumerik', subType: 'wop', targetId: win.id })}
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:24%;">Pole / Parametr okienka</th>
+                      <th style="width:18%;">Jednostki / Opcje</th>
+                      <th>Szczegółowy opis działania i zalecenia</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${win.fields.map((f) => `
+                      <tr>
+                        <td><strong class="form-mono" style="color:var(--accent-primary);">${escapeHtml(f.param)}</strong></td>
+                        <td class="form-mono" style="font-size:0.78rem; color:var(--accent-secondary);">${escapeHtml(f.unit)}</td>
+                        <td style="font-size:0.84rem;">${formatInlineMd(f.desc)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              ${renderPersonalNoteWidget(win.id, win.title)}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.sinuSubTab === 'gcodes' ? `
+        <div class="card" style="margin-bottom:1rem;">
+          <input
+            type="search"
+            class="form-input"
+            style="width:100%;"
+            placeholder="🔍 Filtruj kody G, M i komendy Sinumerika (np. CR=, RND=, ANG=, G41, G96, LIMS, G111, TRANS, MCALL)..."
+            value="${escapeHtml(uiState.sinuGcodeFilter)}"
+            oninput="CNCApp.setSinuGcodeFilter(this.value)"
+          />
+        </div>
+        <div class="grid-2">
+          ${filteredGcodes.map((g) => `
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+                <span class="form-mono" style="font-size:1.05rem; font-weight:800; color:var(--accent-primary);">${escapeHtml(g.code)}</span>
+                <span class="badge">${escapeHtml(g.group)}</span>
+              </div>
+              <div style="font-weight:700; font-size:0.92rem; margin-bottom:0.35rem;">${escapeHtml(g.title)}</div>
+              <pre style="background:var(--bg-input); padding:0.45rem 0.65rem; border-radius:4px; font-family:var(--font-mono); font-size:0.79rem; color:var(--accent-secondary); margin:0 0 0.45rem; overflow-x:auto;">${escapeHtml(g.syntax)}</pre>
+              <div style="font-size:0.84rem; color:var(--text-muted);">${formatInlineMd(g.desc)}</div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+
+    if (uiState.sinuSubTab === 'cycles') {
+      CNCApp.updateCycleGenerator(activeCycle.id);
+    }
+  }
+
+  // ==========================================================================
+  // 4. WIDOK: OBRÓBKA SKRAWANIEM, DEKODER ISO PŁYTEK I TABELE
+  // ==========================================================================
+  function renderMachining(container) {
+    const mach = window.CNCData.machining;
+    const activeSlotObj = mach.isoInsertSlots[uiState.isoActiveSlot] || mach.isoInsertSlots[0];
+    const fullIsoCode = `${uiState.isoCodeSelected.slice(0, 4).join('')} ${uiState.isoCodeSelected.slice(4, 7).join('')}-${uiState.isoCodeSelected[7]}`;
+
+    const thFilter = uiState.threadFilter.trim().toLowerCase();
+    const threads = thFilter
+      ? mach.threads.filter((t) => `${t.size} ${t.type} ${t.pitch}`.toLowerCase().includes(thFilter))
+      : mach.threads;
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">⚙️ Obróbka Skrawaniem, Dobór Narzędzi & Tabele</h1>
+          <p class="page-desc">Kompendium wiedzy technologicznej (Sandvik Coromant, Poradnik Mechanika REA, Przewodniki NF/NT): interaktywny dekoder oznaczeń płytek i oprawek ISO, materiały P/M/K/N/S/H, rozwiązywanie problemów oraz tabele gwintów, pasowań i chropowatości.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="CNCApp.navigate('calculators')">🧮 Przejdź do Kalkulatorów →</button>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn ${uiState.machSubTab === 'decoder' ? 'active' : ''}" onclick="CNCApp.setMachTab('decoder')">🔍 Interaktywny Dekoder Płytek i Oprawek ISO</button>
+        <button class="tab-btn ${uiState.machSubTab === 'iso' ? 'active' : ''}" onclick="CNCApp.setMachTab('iso')">🟦 Grupy Materiałowe ISO (P, M, K, N, S, H)</button>
+        <button class="tab-btn ${uiState.machSubTab === 'theory' ? 'active' : ''}" onclick="CNCApp.setMachTab('theory')">📘 Teoria, Narzędzia i Diagnostyka Zużycia</button>
+        <button class="tab-btn ${uiState.machSubTab === 'tables' ? 'active' : ''}" onclick="CNCApp.setMachTab('tables')">📊 Tabele: Gwinty, Pasowania ISO i Chropowatość</button>
+      </div>
+
+      ${uiState.machSubTab === 'decoder' ? `
+        <div class="card" style="margin-bottom:1.1rem;">
+          <div class="card-title">
+            <span>Interaktywny Dekoder Płytek Tokarskich wg ISO 1832: <code style="color:var(--accent-primary); font-size:1.1rem;">${escapeHtml(fullIsoCode)}</code></span>
+            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['C','N','M','G','12','04','08','PM'])">CNMG 120408-PM (Zgrubna Stal)</button>
+              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['C','C','G','T','09','T3','08','AM'])">CCGT 09T308-AM (Alu PA6 — Przew. NT)</button>
+              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['V','N','M','G','16','04','04','MF'])">VNMG 160404-MF (Wykańczak 35°)</button>
+              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['D','C','M','T','11','T3','04','MM'])">DCMT 11T304-MM (Wytaczak 55°)</button>
+            </div>
+          </div>
+
+          <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">Kliknij dowolną pozycję kodu poniżej, aby zmienić symbol i odczytać pełną interpretację inżynierską:</p>
+
+          <div class="iso-code-slots">
+            ${mach.isoInsertSlots.map((slot, idx) => `
+              <div class="iso-slot ${idx === uiState.isoActiveSlot ? 'active' : ''}" onclick="CNCApp.selectIsoSlot(${idx})">
+                <div class="iso-slot-char">${escapeHtml(uiState.isoCodeSelected[idx])}</div>
+                <div class="iso-slot-num">Poz. ${slot.pos}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-bottom:1rem;">
+            <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.5rem;">Edycja pozycji: ${escapeHtml(activeSlotObj.title)}</div>
+            <div style="display:flex; flex-direction:column; gap:0.4rem;">
+              ${Object.entries(activeSlotObj.options).map(([sym, desc]) => {
+                const chosen = uiState.isoCodeSelected[uiState.isoActiveSlot] === sym;
+                return `
+                  <div style="padding:0.48rem 0.7rem; border-radius:4px; cursor:pointer; border:1px solid ${chosen ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${chosen ? 'rgba(var(--accent-primary-rgb),0.14)' : 'var(--bg-surface)'}; font-size:0.84rem;" onclick="CNCApp.setIsoSlotChar(${uiState.isoActiveSlot}, '${sym}')">
+                    <strong class="form-mono" style="color:var(--accent-secondary); margin-right:0.5rem;">[${sym}]</strong> ${escapeHtml(desc)}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Pełne podsumowanie aktualnie złożonej płytki -->
+          <div style="background:var(--bg-input); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-size:0.84rem;">
+            <strong>📋 Pełne rozszyfrowanie płytki <code>${escapeHtml(fullIsoCode)}</code>:</strong>
+            <ul style="margin:0.4rem 0 0; padding-left:1.2rem;">
+              ${mach.isoInsertSlots.map((sl, i) => {
+                const ch = uiState.isoCodeSelected[i];
+                return `<li><strong>${escapeHtml(sl.title.slice(3))} [${ch}]:</strong> ${escapeHtml(sl.options[ch] || '')}</li>`;
+              }).join('')}
+            </ul>
+          </div>
+        </div>
+
+        <!-- Ściąga z kodów Oprawek Tokarskich Zewnętrznych i Wytaczaków -->
+        <div class="card">
+          <div class="card-title">Ściąga: Kodowanie Oprawek Zewnętrznych (np. <code>PCLNR 2525M 12</code> / <code>SCLCL 2020K 09</code>) i Wytaczaków (<code>A25T-PCLNR 12</code>)</div>
+          <div class="grid-2" style="font-size:0.84rem;">
+            <div>
+              <strong>Oprawki zewnętrzne ISO:</strong>
+              <ul style="padding-left:1.15rem; color:var(--text-muted);">
+                <li><strong>1. Mocowanie:</strong> <code>P</code> = dźwignia przez otwór (płytki ujemne CNMG/WNMG), <code>D</code> = sztywny docisk RC od góry i przez otwór, <code>S</code> = śruba stożkowa (dodatnie CCMT/DCMT/VCMT), <code>C</code> = łapa z góry.</li>
+                <li><strong>2. Kształt pasującej płytki:</strong> <code>C</code> (80°), <code>D</code> (55°), <code>V</code> (35°), <code>W</code> (80°), <code>T</code> (60°), <code>S</code> (90°).</li>
+                <li><strong>3. Kąt przystawienia κr:</strong> <code>L</code> = 95° (uniwersalne toczenie wzdłużne i czołowe!), <code>J</code> = 93° (profilowe SDJCR / SVJBR), <code>A</code> = 90°, <code>D</code> = 45°, <code>E</code> = 60°.</li>
+                <li><strong>4. Kąt przyłożenia płytki:</strong> <code>N</code> (0°), <code>C</code> (7°), <code>B</code> (5°), <code>P</code> (11°).</li>
+                <li><strong>5. Kierunek:</strong> <code>L</code> = lewa (najczęstsza w głowicy tokarki CNC za osią!), <code>R</code> = prawa, <code>N</code> = neutralna.</li>
+                <li><strong>6–8. Trzonek i płytka:</strong> <code>2525</code> = przekrój 25×25 mm, <code>M</code> = długość 150 mm (<code>K</code>=125), <code>12</code> = rozmiar krawędzi płytki!</li>
+              </ul>
+            </div>
+            <div>
+              <strong>Wytaczaki wewnętrzne ISO (np. <code>S20S-SCLCR 09</code> / <code>E16R-SDUCR 07</code>):</strong>
+              <ul style="padding-left:1.15rem; color:var(--text-muted);">
+                <li><strong>1. Materiał trzonka:</strong> <code>S</code> = stalowy pełny, <code>A</code> = stalowy z chłodzeniem wewnętrznym (do 4×D), <code>E</code> = pełny węglik spiekany (do 6×D), <code>F</code> = z tłumikiem drgań!</li>
+                <li><strong>2. Średnica chwytu:</strong> np. <code>16</code>, <code>20</code>, <code>25</code>, <code>32</code> mm (dobieraj na podstawie min. średnicy wytaczania $D_{\\min}$ w katalogu!).</li>
+                <li><strong>3. Długość wytaczaka:</strong> <code>Q</code>=180, <code>R</code>=200, <code>S</code>=250, <code>T</code>=300 mm.</li>
+                <li><strong>Dalsze litery:</strong> identyczne jak w oprawce zewnętrznej!</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      ${uiState.machSubTab === 'iso' ? `
+        <div class="grid-2">
+          ${mach.isoMaterials.map((m) => `
+            <div class="card" style="border-top:4px solid ${m.color};">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.45rem;">
+                <span style="font-size:1.15rem; font-weight:800; color:${m.color};">Grupa ISO ${m.code}</span>
+                <span class="badge badge-mono">kc1 ≈ ${m.kc1} N/mm²</span>
+              </div>
+              <div style="font-weight:700; margin-bottom:0.35rem;">${escapeHtml(m.name)}</div>
+              <div style="font-size:0.81rem; color:var(--text-muted); margin-bottom:0.65rem;"><strong>Przykłady:</strong> ${escapeHtml(m.examples)}</div>
+              <table class="data-table" style="margin-bottom:0.65rem;">
+                <tbody>
+                  <tr><td>Toczenie węglikiem (Vc | fn średnie)</td><td class="form-mono"><strong>${escapeHtml(m.vcTurn)}</strong> | ${m.fnTurnMed} mm/obr</td></tr>
+                  <tr><td>Frezowanie VHM (Vc | fz orient. Ø10)</td><td class="form-mono"><strong>${escapeHtml(m.vcMillVhm)}</strong> | ${m.fzMill10} mm/z</td></tr>
+                  <tr><td>Wiercenie HSS / VHM (Vc)</td><td class="form-mono"><strong>${escapeHtml(m.vcDrillHss)}</strong></td></tr>
+                </tbody>
+              </table>
+              <div style="font-size:0.83rem; color:var(--text-muted);">${escapeHtml(m.notes)}</div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.machSubTab === 'theory' ? `
+        <div style="display:flex; flex-direction:column; gap:1rem;">
+          ${mach.articles.map((art) => `
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:start; gap:0.5rem;">
+                <div>
+                  <span class="badge badge-primary">${escapeHtml(art.category)}</span>
+                  <h3 style="margin:0.3rem 0 0.25rem; font-size:1.12rem;">${escapeHtml(art.title)}</h3>
+                </div>
+                ${renderBookmarkButton({ id: art.id, category: 'Obróbka', title: art.title, route: 'machining', subType: 'theory', targetId: art.id })}
+              </div>
+              <p style="font-size:0.86rem; color:var(--text-muted); margin-top:0;">${escapeHtml(art.summary)}</p>
+              <ul style="padding-left:1.2rem; font-size:0.87rem; display:flex; flex-direction:column; gap:0.5rem;">
+                ${art.points.map((pt) => `<li>${formatInlineMd(pt)}</li>`).join('')}
+              </ul>
+              ${renderPersonalNoteWidget(art.id, art.title)}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.machSubTab === 'tables' ? `
+        <div class="card" style="margin-bottom:1.1rem;">
+          <div class="card-title">
+            <span>🔩 Tabela Gwintów i Wierteł pod Gwint (Nacinany vs Wygniatany + Wysokość zarysu h3 do CYCLE97)</span>
+            <input type="search" class="form-input" style="max-width:240px; padding:0.32rem 0.6rem; font-size:0.8rem;" placeholder="Szukaj np. M10, G 1/4..." value="${escapeHtml(uiState.threadFilter)}" oninput="CNCApp.setThreadFilter(this.value)" />
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Oznaczenie gwintu</th>
+                  <th>Typ</th>
+                  <th>Skok P [mm]</th>
+                  <th>Wiertło — Gwintownik skrawający</th>
+                  <th>Wiertło — Gwintowygniatak</th>
+                  <th>Głęb. zarysu tokarskiego h3 [mm]</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${threads.map((t) => `
+                  <tr>
+                    <td class="form-mono"><strong style="color:var(--accent-primary);">${escapeHtml(t.size)}</strong></td>
+                    <td>${escapeHtml(t.type)}</td>
+                    <td class="form-mono">${t.pitch}</td>
+                    <td class="form-mono"><strong>Ø ${t.drillCut.toFixed(2)} mm</strong></td>
+                    <td class="form-mono">${t.drillForm ? `Ø ${t.drillForm.toFixed(2)} mm` : '—'}</td>
+                    <td class="form-mono">${t.h3.toFixed(2)} mm</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">📏 Tolerancje ogólne nietolerowanych wymiarów wg ISO 2768-1</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Zakres wymiarów nominalnych</th><th>f (dokładna)</th><th>m (średnia — standard!)</th><th>c (zgrubna)</th></tr>
+                </thead>
+                <tbody>
+                  ${mach.iso2768.map((r) => `
+                    <tr>
+                      <td>${escapeHtml(r.range)}</td>
+                      <td class="form-mono">${escapeHtml(r.f)}</td>
+                      <td class="form-mono"><strong style="color:var(--accent-primary);">${escapeHtml(r.m)}</strong></td>
+                      <td class="form-mono">${escapeHtml(r.c)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">〰️ Przelicznik chropowatości powierzchni Ra ↔ Rz ↔ Proces</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Ra</th><th>Rz (orient.)</th><th>Klasa</th><th>Typowa obróbka</th></tr>
+                </thead>
+                <tbody>
+                  ${mach.roughness.map((r) => `
+                    <tr>
+                      <td class="form-mono"><strong>${escapeHtml(r.ra)}</strong></td>
+                      <td class="form-mono">${escapeHtml(r.rz)}</td>
+                      <td class="form-mono">${escapeHtml(r.classN)}</td>
+                      <td style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(r.process)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:1.1rem;">
+          <div class="card-title">🔪 Znormalizowane podcięcia obróbkowe DIN 509 (Forma E i F) oraz wyjścia gwintów DIN 76</div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Norma i Oznaczenie</th>
+                  <th>Zakres średnic / gwint</th>
+                  <th>Promień naroża r</th>
+                  <th>Głębokość t1 / Średnica dna</th>
+                  <th>Szerokość f / g1</th>
+                  <th>Zastosowanie</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(mach.undercutsDin || []).map((u) => `
+                  <tr>
+                    <td class="form-mono"><strong style="color:var(--accent-primary);">${escapeHtml(u.std)}</strong></td>
+                    <td>${escapeHtml(u.diaRange)}</td>
+                    <td class="form-mono">${escapeHtml(u.r)}</td>
+                    <td class="form-mono"><strong>${escapeHtml(u.t1)}</strong></td>
+                    <td class="form-mono">${escapeHtml(u.widthF)}</td>
+                    <td style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(u.usage)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // ==========================================================================
+  // 5. WIDOK: SZKOLENIA, QUIZY & WŁASNA WIKI (ROZBUDOWA W PRZYSZŁOŚCI!)
+  // ==========================================================================
+  function renderTraining(container) {
+    const tr = window.CNCData.training;
+    const s = window.CNCState.get();
+    const completed = s.trainingProgress.completedSteps || {};
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🎓 Szkolenia, Egzamin & Własna Baza Wiki</h1>
+          <p class="page-desc">Praktyczne scenariusze ćwiczeniowe z checklistą postępu (NX CAM Zajęcia 01–09 oraz Sinumerik Instrukcje 1–6), interaktywny quiz sprawdzający wiedzę oraz edytor Twoich własnych artykułów Wiki.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="CNCApp.openNewWikiModal()">＋ Dodaj własny artykuł Wiki</button>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn ${uiState.trainSubTab === 'wiki' ? 'active' : ''}" onclick="CNCApp.setTrainTab('wiki')">📚 Własna Rozbudowywana Wiki (${s.customWiki.length})</button>
+        <button class="tab-btn ${uiState.trainSubTab === 'labs' ? 'active' : ''}" onclick="CNCApp.setTrainTab('labs')">🧪 Laboratoria i Ćwiczenia Krok po Kroku (${tr.labs.length})</button>
+        <button class="tab-btn ${uiState.trainSubTab === 'quiz' ? 'active' : ''}" onclick="CNCApp.setTrainTab('quiz')">🏆 Quiz Sprawdzający (${tr.quiz.length} pytań)</button>
+      </div>
+
+      ${uiState.trainSubTab === 'wiki' ? `
+        <div class="callout" style="margin-top:0; margin-bottom:1rem;">
+          ✍️ <strong>Otwarta architektura na przyszłe modyfikacje:</strong> Możesz w każdej chwili dodawać tu własne instrukcje stanowiskowe, makra, kody postprocesorów, notatki ze szkoleń czy specyfikę konkretnej obrabiarki bezpośrednio z przeglądarki — wszystko zapisze się i zsynchronizuje między Twoimi urządzeniami!
+        </div>
+        <div style="display:flex; flex-direction:column; gap:1rem;">
+          ${s.customWiki.length === 0
+            ? `<div class="card"><p style="color:var(--text-muted);">Brak własnych artykułów. Kliknij „＋ Dodaj własny artykuł Wiki”.</p></div>`
+            : s.customWiki.map((w) => `
+                <div class="card">
+                  <div style="display:flex; justify-content:space-between; align-items:start; gap:0.75rem; flex-wrap:wrap;">
+                    <div>
+                      <span class="badge badge-primary">${escapeHtml(w.category)}</span>
+                      ${(w.tags || []).map((tg) => `<span class="badge" style="margin-left:0.25rem;">#${escapeHtml(tg)}</span>`).join('')}
+                      <h3 style="margin:0.35rem 0 0.25rem;">${escapeHtml(w.title)}</h3>
+                    </div>
+                    <div style="display:flex; gap:0.4rem;">
+                      <button class="btn btn-sm" onclick="CNCApp.openEditWikiModal('${escapeHtml(w.id)}')">✏️ Edytuj</button>
+                      <button class="btn btn-sm btn-danger" onclick="CNCApp.deleteWikiEntry('${escapeHtml(w.id)}')">Usuń</button>
+                    </div>
+                  </div>
+                  ${w.summary ? `<p style="font-size:0.86rem; color:var(--text-muted); margin-top:0;">${escapeHtml(w.summary)}</p>` : ''}
+                  <div style="font-size:0.88rem; white-space:pre-line; line-height:1.6;">${formatInlineMd(w.content)}</div>
+                  ${w.codeExample ? `<pre style="background:#080c14; padding:0.75rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-family:var(--font-mono); font-size:0.82rem; margin-top:0.75rem; overflow-x:auto;">${escapeHtml(w.codeExample)}</pre>` : ''}
+                </div>
+              `).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.trainSubTab === 'labs' ? `
+        <div style="display:flex; flex-direction:column; gap:1rem;">
+          ${tr.labs.map((lab) => {
+            const doneCount = lab.steps.filter((_, idx) => completed[`${lab.id}_${idx}`]).length;
+            const pct = Math.round((doneCount / lab.steps.length) * 100);
+            return `
+              <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.45rem;">
+                  <span class="badge badge-primary">${escapeHtml(lab.track)}</span>
+                  <span class="badge badge-mono">Postęp: ${doneCount}/${lab.steps.length} (${pct}%)</span>
+                </div>
+                <h3 style="margin:0 0 0.3rem; font-size:1.08rem;">${escapeHtml(lab.title)}</h3>
+                <p style="font-size:0.85rem; color:var(--text-muted); margin-top:0;"><strong>Cel:</strong> ${escapeHtml(lab.goal)}</p>
+                <div style="height:6px; background:var(--bg-input); border-radius:99px; overflow:hidden; margin-bottom:0.8rem;">
+                  <div style="height:100%; width:${pct}%; background:var(--accent-primary); transition:width 0.2s;"></div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:0.45rem;">
+                  ${lab.steps.map((stText, idx) => {
+                    const key = `${lab.id}_${idx}`;
+                    const isDone = Boolean(completed[key]);
+                    return `
+                      <label style="display:flex; gap:0.65rem; align-items:flex-start; padding:0.5rem 0.65rem; border-radius:var(--radius-sm); background:var(--bg-surface-2); cursor:pointer; font-size:0.86rem; opacity:${isDone ? '0.72' : '1'};">
+                        <input type="checkbox" ${isDone ? 'checked' : ''} onchange="CNCApp.toggleLabStep('${key}', this.checked)" style="margin-top:0.22rem; accent-color:var(--accent-primary);" />
+                        <span style="${isDone ? 'text-decoration:line-through;' : ''}"><strong>Krok ${idx + 1}:</strong> ${formatInlineMd(stText)}</span>
+                      </label>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.trainSubTab === 'quiz' ? (() => {
+        let score = 0;
+        tr.quiz.forEach((q) => {
+          if (uiState.quizAnswers[q.id] === q.correct) score++;
+        });
+        const best = s.trainingProgress.quizBestScores?.main;
+        return `
+          <div class="card" style="margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+            <div>
+              <strong>Sprawdź wiedzę praktyczną z NX CAM, Sinumerika i Obróbki Skrawaniem</strong>
+              ${best ? `<div style="font-size:0.8rem; color:var(--accent-primary);">Twój najlepszy zapisany wynik: ${best.score}/${best.total} pkt</div>` : ''}
+            </div>
+            <div style="display:flex; gap:0.5rem;">
+              <button class="btn btn-primary btn-sm" onclick="CNCApp.submitQuiz()">✓ Sprawdź odpowiedzi</button>
+              <button class="btn btn-sm" onclick="CNCApp.resetQuiz()">↺ Wyczyść quiz</button>
+            </div>
+          </div>
+
+          ${uiState.quizSubmitted ? `
+            <div class="callout ${score >= 8 ? 'callout-success' : 'callout-warn'}" style="font-size:1rem; margin-bottom:1rem;">
+              🎯 <strong>Twój wynik: ${score} / ${tr.quiz.length} punktów (${Math.round((score / tr.quiz.length) * 100)}%)!</strong>
+            </div>
+          ` : ''}
+
+          <div style="display:flex; flex-direction:column; gap:0.9rem;">
+            ${tr.quiz.map((q, qIdx) => {
+              const sel = uiState.quizAnswers[q.id];
+              return `
+                <div class="card">
+                  <div style="margin-bottom:0.5rem;"><span class="badge">${escapeHtml(q.category)}</span> <strong style="margin-left:0.35rem;">Pytanie ${qIdx + 1}:</strong> ${escapeHtml(q.q)}</div>
+                  <div style="display:flex; flex-direction:column; gap:0.4rem;">
+                    ${q.options.map((optText, oIdx) => {
+                      let borderCol = sel === oIdx ? 'var(--accent-primary)' : 'var(--border-color)';
+                      let bgCol = sel === oIdx ? 'rgba(var(--accent-primary-rgb),0.13)' : 'var(--bg-surface-2)';
+                      if (uiState.quizSubmitted) {
+                        if (oIdx === q.correct) { borderCol = 'var(--color-success)'; bgCol = 'rgba(16,185,129,0.16)'; }
+                        else if (sel === oIdx && oIdx !== q.correct) { borderCol = 'var(--color-danger)'; bgCol = 'rgba(239,68,68,0.16)'; }
+                      }
+                      return `
+                        <div style="padding:0.55rem 0.75rem; border-radius:var(--radius-sm); border:1px solid ${borderCol}; background:${bgCol}; cursor:pointer; font-size:0.86rem;" onclick="CNCApp.answerQuiz('${q.id}', ${oIdx})">
+                          ${escapeHtml(optText)}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                  ${uiState.quizSubmitted ? `
+                    <div class="callout" style="margin-bottom:0; margin-top:0.65rem; font-size:0.83rem;">
+                      💡 <strong>Wyjaśnienie:</strong> ${escapeHtml(q.explanation)}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      })() : ''}
+    `;
+  }
+
+  // ==========================================================================
+  // 6. WIDOK: PERSONALIZACJA WYGLĄDU, SYNCHRONIZACJA GIST & GITHUB PAGES GUIDE
+  // ==========================================================================
+  function renderSettings(container) {
+    const s = window.CNCState.get();
+    const t = s.theme;
+    const syncCfg = window.CNCSync.getConfig();
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🎨 Wygląd, Kolory & Synchronizacja Między Urządzeniami</h1>
+          <p class="page-desc">Dostosuj ciemny motyw oraz własne kolory akcentów na żywo, skonfiguruj darmową chmurę GitHub Gist Sync i sprawdź instrukcję publikacji na GitHub Pages.</p>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:1.15rem;">
+        <!-- KREATOR MOTYWU I KOLORÓW -->
+        <div class="card">
+          <div class="card-title">🎨 Personalizacja Motywu i Kolorów Dodatkowych (na żywo)</div>
+
+          <div class="form-group" style="margin-bottom:0.85rem;">
+            <label class="form-label">Motyw bazowy tła (4 ciemne warianty + 1 jasny)</label>
+            <select class="form-select" onchange="CNCApp.updateThemeField('preset', this.value)">
+              ${Object.entries(window.CNCTheme.PRESETS).map(([key, p]) => `
+                <option value="${key}" ${t.preset === key ? 'selected' : ''}>${escapeHtml(p.name)}</option>
+              `).join('')}
+            </select>
+          </div>
+
+          <div style="margin-bottom:0.85rem;">
+            <label class="form-label" style="margin-bottom:0.4rem;">Gotowe zestawy kolorów dodatkowych (kliknij, aby wypróbować):</label>
+            <div style="display:flex; flex-wrap:wrap; gap:0.45rem;">
+              ${window.CNCTheme.ACCENT_SUGGESTIONS.map((sug) => `
+                <button class="btn btn-sm" onclick="CNCApp.setAccentPair('${sug.primary}', '${sug.secondary}')" style="border-color:${sug.primary};">
+                  <span style="width:12px; height:12px; border-radius:50%; background:${sug.primary}; display:inline-block;"></span>
+                  <span style="width:12px; height:12px; border-radius:50%; background:${sug.secondary}; display:inline-block;"></span>
+                  <span>${escapeHtml(sug.name)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="grid-2" style="gap:0.75rem; margin-bottom:0.85rem;">
+            <div class="form-group">
+              <label class="form-label">Własny kolor główny (Primary)</label>
+              <div style="display:flex; gap:0.45rem; align-items:center;">
+                <input type="color" id="clrPriPicker" value="${escapeHtml(t.accentPrimary)}" oninput="CNCApp.updateThemeField('accentPrimary', this.value)" style="width:44px; height:36px; border:none; background:transparent; cursor:pointer;" />
+                <input type="text" id="clrPriText" class="form-input form-mono" value="${escapeHtml(t.accentPrimary)}" onchange="CNCApp.updateThemeField('accentPrimary', this.value)" style="width:100%;" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Własny kolor dodatkowy (Secondary)</label>
+              <div style="display:flex; gap:0.45rem; align-items:center;">
+                <input type="color" id="clrSecPicker" value="${escapeHtml(t.accentSecondary)}" oninput="CNCApp.updateThemeField('accentSecondary', this.value)" style="width:44px; height:36px; border:none; background:transparent; cursor:pointer;" />
+                <input type="text" id="clrSecText" class="form-input form-mono" value="${escapeHtml(t.accentSecondary)}" onchange="CNCApp.updateThemeField('accentSecondary', this.value)" style="width:100%;" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-3" style="gap:0.75rem;">
+            <div class="form-group">
+              <label class="form-label" id="lblFontScale">Skala czcionki (${Math.round((t.fontScale || 1) * 100)}%)</label>
+              <input type="range" min="0.88" max="1.18" step="0.02" value="${t.fontScale || 1}" oninput="CNCApp.updateThemeField('fontScale', Number(this.value))" style="accent-color:var(--accent-primary);" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Zaokrąglenie kart</label>
+              <select class="form-select" onchange="CNCApp.updateThemeField('radiusMode', this.value)">
+                <option value="sharp" ${t.radiusMode === 'sharp' ? 'selected' : ''}>Ostre techniczne</option>
+                <option value="modern" ${t.radiusMode === 'modern' ? 'selected' : ''}>Nowoczesne (Domyślne)</option>
+                <option value="soft" ${t.radiusMode === 'soft' ? 'selected' : ''}>Miękkie zaokrąglone</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Gęstość układu</label>
+              <select class="form-select" onchange="CNCApp.updateThemeField('density', this.value)">
+                <option value="comfortable" ${t.density === 'comfortable' ? 'selected' : ''}>Komfortowy</option>
+                <option value="compact" ${t.density === 'compact' ? 'selected' : ''}>Kompaktowy</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYNCHRONIZACJA GITHUB GIST MIĘDZY URZĄDZENIAMI -->
+        <div class="card">
+          <div class="card-title">☁️ Synchronizacja Między Urządzeniami (GitHub Gist Sync)</div>
+          <p style="font-size:0.83rem; color:var(--text-muted); margin-top:0;">
+            Ponieważ GitHub Pages serwuje statyczne pliki, aplikacja zapisuje cały Twój stan (zakładki, notatki, historię wyszukiwań, programy G-code, magazyn narzędzi, postęp quizów i wybrany motyw) w <strong>prywatnym pliku Gist na Twoim koncie GitHub</strong>. Token wpisujesz raz na każdym urządzeniu (jest trzymany wyłącznie w pamięci tego urządzenia).
+          </p>
+
+          <div class="form-group" style="margin-bottom:0.65rem;">
+            <label class="form-label">
+              <span>1. GitHub Personal Access Token (z uprawnieniem <code>gist</code>)</span>
+              <a href="https://github.com/settings/tokens/new?description=CNC-NX-Sinumerik-Hub&scopes=gist" target="_blank" rel="noopener" style="color:var(--accent-primary);">Wygeneruj token na GitHubie ↗</a>
+            </label>
+            <input type="password" id="syncTokenInput" class="form-input form-mono" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" value="${escapeHtml(syncCfg.token)}" />
+          </div>
+
+          <div class="form-group" style="margin-bottom:0.75rem;">
+            <label class="form-label">2. ID Gista (wypełni się AUTOMATYCZNIE po kliknięciu przycisku poniżej!)</label>
+            <input type="text" id="syncGistIdInput" class="form-input form-mono" placeholder="Zostaw puste — wykryjemy lub utworzymy automatycznie" value="${escapeHtml(syncCfg.gistId)}" />
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:0.45rem; margin-bottom:0.85rem;">
+            <button class="btn btn-primary btn-sm" onclick="CNCApp.connectGistSync()">🔗 Połącz / Znajdź lub utwórz Gist</button>
+            <button class="btn btn-sm" onclick="CNCApp.manualPushSync()">⬆️ Wyślij teraz</button>
+            <button class="btn btn-sm" onclick="CNCApp.manualPullSync()">⬇️ Pobierz teraz</button>
+            ${syncCfg.token ? `<button class="btn btn-sm btn-danger" onclick="CNCSync.disconnect(); CNCApp.render();">Rozłącz</button>` : ''}
+          </div>
+
+          <hr style="border:none; border-top:1px solid var(--border-color); margin:0.85rem 0;" />
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+            <span style="font-size:0.82rem; font-weight:600;">Kopia zapasowa offline (plik .JSON):</span>
+            <div style="display:flex; gap:0.45rem;">
+              <button class="btn btn-sm" onclick="CNCSync.exportJsonFile()">📥 Eksportuj JSON</button>
+              <label class="btn btn-sm" style="cursor:pointer;">
+                📤 Importuj JSON
+                <input type="file" accept=".json" hidden onchange="CNCApp.handleJsonImport(this)" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- INSTRUKCJA WDROŻENIA NA GITHUB PAGES PO WI-FI -->
+      <div class="card">
+        <div class="card-title">🚀 Jak umieścić tę aplikację na GitHubie, by działała po Wi-Fi na każdym urządzeniu?</div>
+        <ol style="font-size:0.87rem; line-height:1.65; padding-left:1.25rem; margin:0;">
+          <li>Zaloguj się na <strong>github.com</strong> i utwórz nowe repozytorium (np. <code>cnc-nx-sinumerik-hub</code>).</li>
+          <li>Prześlij do niego pliki aplikacji: <code>index.html</code>, <code>manifest.json</code>, <code>sw.js</code> oraz foldery <code>css/</code> i <code>js/</code> <em>(UWAGA: plik <code>.gitignore</code> automatycznie pomija folder źródłowy <code>materialy/</code>, ponieważ pliki PDF powyżej 100 MB są blokowane przez limit GitHuba!)</em>.</li>
+          <li>W ustawieniach repozytorium wejdź w <strong>Settings → Pages</strong>, w sekcji <strong>Branch</strong> wybierz <code>main</code> (folder <code>/ (root)</code>) i kliknij <strong>Save</strong>.</li>
+          <li>Po ~60 sekundach Twoja aplikacja będzie dostępna z każdego komputera, tabletu i smartfona pod adresem <code>https://TWOJ-LOGIN.github.io/cnc-nx-sinumerik-hub/</code> (możesz też na telefonie wybrać <em>„Dodaj do ekranu głównego”</em> — zadziała jak natywna aplikacja PWA!).</li>
+          <li>Przed wrzuceniem na GitHub możesz też uruchomić podgląd lokalny na tym komputerze: kliknij dwukrotnie <code>Uruchom_Lokalnie_WiFi.bat</code> albo otwórz <code>index.html</code> bezpośrednio w przeglądarce.</li>
+        </ol>
+      </div>
+    `;
+  }
+
+  // ==========================================================================
+  // GLOBALNA WYSZUKIWARKA INSTANT SEARCH (Ctrl + K)
+  // ==========================================================================
+  function searchEverything(rawQuery) {
+    const q = (rawQuery || '').trim().toLowerCase();
+    if (q.length < 2) return [];
+    const results = [];
+    const seenParams = new Set();
+
+    // 1. Operacje NX CAM + ich wewnętrzne parametry Eksploratora!
+    (window.CNCData?.nxCam?.operations || []).forEach((op) => {
+      const opText = `${op.namePl} ${op.nameEn} ${op.subtypeCode} ${op.bestFor} ${op.whatItDoes}`.toLowerCase();
+      if (opText.includes(q)) {
+        results.push({
+          cat: 'NX Operacja',
+          title: `${op.namePl} (${op.nameEn})`,
+          snippet: op.bestFor.slice(0, 110) + '...',
+          action: () => {
+            uiState.nxSubTab = 'ops';
+            uiState.nxCatFilter = 'all';
+            uiState.nxSelectedOpId = op.id;
+            uiState.nxParamSearch = '';
+            navigate('nxcam');
+          }
+        });
+      }
+      op.explorerNodes.forEach((nd) => {
+        nd.groups.forEach((gr) => {
+          gr.params.forEach((p) => {
+            const dedupeKey = `${p.pl}|${p.desc}`;
+            if (`${p.pl} ${p.en} ${p.desc} ${p.values}`.toLowerCase().includes(q) && !seenParams.has(dedupeKey)) {
+              seenParams.add(dedupeKey);
+              results.push({
+                cat: `NX Opcja (${nd.pl})`,
+                title: `${p.pl} / ${p.en} — w: ${op.namePl}`,
+                snippet: p.desc.slice(0, 115) + '...',
+                action: () => {
+                  uiState.nxSubTab = 'ops';
+                  uiState.nxCatFilter = 'all';
+                  uiState.nxSelectedOpId = op.id;
+                  uiState.nxSelectedNodeId = nd.id;
+                  uiState.nxParamSearch = '';
+                  navigate('nxcam');
+                }
+              });
+            }
+          });
+        });
+      });
+    });
+
+    // 2. Cykle Sinumerik
+    (window.CNCData?.sinumerikCycles || []).forEach((c) => {
+      const pNames = c.params.map((p) => `${p.name} ${p.label}`).join(' ');
+      if (`${c.code} ${c.title} ${c.summary} ${pNames}`.toLowerCase().includes(q)) {
+        results.push({
+          cat: 'Sinumerik Cykl',
+          title: `${c.code} — ${c.title}`,
+          snippet: c.syntax,
+          action: () => {
+            uiState.sinuSubTab = 'cycles';
+            uiState.sinuCycleFilter = 'all';
+            uiState.sinuSelectedCycleId = c.id;
+            navigate('sinumerik');
+          }
+        });
+      }
+    });
+
+    // 3. Kody G/M Sinumerik
+    (window.CNCData?.sinumerikPanel?.gcodes || []).forEach((g) => {
+      if (`${g.code} ${g.title} ${g.desc}`.toLowerCase().includes(q)) {
+        results.push({
+          cat: 'Sinumerik G-Code',
+          title: `${g.code} — ${g.title}`,
+          snippet: g.desc.slice(0, 110) + '...',
+          action: () => {
+            uiState.sinuSubTab = 'gcodes';
+            uiState.sinuGcodeFilter = rawQuery.trim();
+            navigate('sinumerik');
+          }
+        });
+      }
+    });
+
+    // 4. ShopMill & ShopTurn
+    ['shopMill', 'shopTurn'].forEach((modeKey) => {
+      (window.CNCData?.shopMillTurn?.[modeKey] || []).forEach((w) => {
+        const fTxt = w.fields.map((f) => `${f.param} ${f.desc}`).join(' ');
+        if (`${w.title} ${w.subtitle} ${fTxt}`.toLowerCase().includes(q)) {
+          results.push({
+            cat: modeKey === 'shopMill' ? 'ShopMill' : 'ShopTurn',
+            title: w.title,
+            snippet: w.subtitle,
+            action: () => {
+              uiState.sinuSubTab = 'wop';
+              uiState.sinuWopMode = modeKey === 'shopMill' ? 'shopmill' : 'shopturn';
+              navigate('sinumerik');
+            }
+          });
+        }
+      });
+    });
+
+    // 5. Obróbka skrawaniem i Własna Wiki
+    (window.CNCData?.machining?.articles || []).forEach((a) => {
+      if (`${a.title} ${a.summary} ${a.points.join(' ')}`.toLowerCase().includes(q)) {
+        results.push({
+          cat: 'Obróbka Skrawaniem',
+          title: a.title,
+          snippet: a.summary,
+          action: () => {
+            uiState.machSubTab = 'theory';
+            navigate('machining');
+          }
+        });
+      }
+    });
+
+    (window.CNCState.get().customWiki || []).forEach((cw) => {
+      if (`${cw.title} ${cw.summary} ${cw.content} ${(cw.tags || []).join(' ')}`.toLowerCase().includes(q)) {
+        results.push({
+          cat: 'Własna Wiki',
+          title: cw.title,
+          snippet: cw.summary || cw.content.slice(0, 100),
+          action: () => {
+            uiState.trainSubTab = 'wiki';
+            navigate('training');
+          }
+        });
+      }
+    });
+
+    return results.slice(0, 18);
+  }
+
+  let currentSearchResults = [];
+
+  function initGlobalSearch() {
+    const input = document.getElementById('globalSearchInput');
+    const dropdown = document.getElementById('searchDropdown');
+    if (!input || !dropdown) return;
+
+    const renderDropdown = () => {
+      const q = input.value.trim();
+      if (q.length < 2) {
+        const hist = window.CNCState.get().searchHistory || [];
+        if (hist.length === 0) {
+          dropdown.classList.remove('open');
+          return;
+        }
+        dropdown.innerHTML = `
+          <div style="padding:0.45rem 0.85rem; font-size:0.72rem; color:var(--text-dim); font-weight:700; text-transform:uppercase;">Ostatnie wyszukiwania</div>
+          ${hist.slice(0, 8).map((hq) => `
+            <div class="search-result-item" onclick="CNCApp.triggerSearch('${jsAttr(hq)}')">
+              <div class="search-result-title">🕒 ${escapeHtml(hq)}</div>
+            </div>
+          `).join('')}
+        `;
+        dropdown.classList.add('open');
+        return;
+      }
+
+      currentSearchResults = searchEverything(q);
+      if (currentSearchResults.length === 0) {
+        dropdown.innerHTML = `<div style="padding:0.9rem; font-size:0.85rem; color:var(--text-muted);">Brak wyników dla „${escapeHtml(q)}”.</div>`;
+      } else {
+        dropdown.innerHTML = currentSearchResults.map((r, idx) => `
+          <div class="search-result-item" onclick="CNCApp.pickSearchResult(${idx})">
+            <div class="search-result-top">
+              <span class="search-cat-tag">${escapeHtml(r.cat)}</span>
+              <span class="search-result-title">${escapeHtml(r.title)}</span>
+            </div>
+            <div class="search-result-snippet">${escapeHtml(r.snippet)}</div>
+          </div>
+        `).join('');
+      }
+      dropdown.classList.add('open');
+    };
+
+    input.addEventListener('focus', renderDropdown);
+    input.addEventListener('input', renderDropdown);
+    document.addEventListener('click', (e) => {
+      if (!document.getElementById('globalSearchWrap')?.contains(e.target)) {
+        dropdown.classList.remove('open');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        input.focus();
+        input.select();
+      } else if (e.key === 'Escape') {
+        dropdown.classList.remove('open');
+        CNCApp.closeModal();
+      }
+    });
+  }
+
+  // ==========================================================================
+  // MODAL DODAWANIA / EDYCJI WŁASNEGO WPISU WIKI
+  // ==========================================================================
+  function openWikiModal(existingId) {
+    const existing = existingId
+      ? (window.CNCState.get().customWiki || []).find((x) => x.id === existingId)
+      : null;
+
+    const modal = document.getElementById('appModal');
+    const box = document.getElementById('appModalContent');
+    box.innerHTML = `
+      <h2 style="margin:0 0 0.85rem; font-size:1.2rem;">${existing ? '✏️ Edytuj wpis własnej Wiki' : '＋ Dodaj nowy wpis do własnej Wiki'}</h2>
+      <div style="display:flex; flex-direction:column; gap:0.75rem;">
+        <div class="grid-2" style="gap:0.75rem;">
+          <div class="form-group">
+            <label class="form-label">Kategoria (np. NX CAM, Sinumerik, Maszyna VF-2)</label>
+            <input type="text" id="mwCat" class="form-input" value="${escapeHtml(existing?.category || 'Własne notatki')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tagi po przecinku</label>
+            <input type="text" id="mwTags" class="form-input" value="${escapeHtml((existing?.tags || []).join(', '))}" placeholder="np. postprocesor, sonda, stal" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tytuł artykułu / procedury</label>
+          <input type="text" id="mwTitle" class="form-input" value="${escapeHtml(existing?.title || '')}" placeholder="np. Bazowanie sondą Renishaw w Sinumerik Operate" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Krótkie podsumowanie</label>
+          <input type="text" id="mwSummary" class="form-input" value="${escapeHtml(existing?.summary || '')}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Treść merytoryczna (obsługuje **pogrubienia** i \`kod\`)</label>
+          <textarea id="mwContent" class="form-textarea" rows="6">${escapeHtml(existing?.content || '')}</textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Przykładowy kod G-code / Makro (opcjonalnie)</label>
+          <textarea id="mwCode" class="form-textarea form-mono" rows="4">${escapeHtml(existing?.codeExample || '')}</textarea>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.4rem;">
+          <button class="btn" onclick="CNCApp.closeModal()">Anuluj</button>
+          <button class="btn btn-primary" onclick="CNCApp.saveWikiModal('${existing ? escapeHtml(existing.id) : ''}')">💾 Zapisz w bazie wiedzy</button>
+        </div>
+      </div>
+    `;
+    modal.classList.add('open');
+  }
+
+  // ==========================================================================
+  // ROUTING I RENDEROWANIE GŁÓWNEGO WIDOKU
+  // ==========================================================================
+  function navigate(route) {
+    currentRoute = route;
+    document.querySelectorAll('#sidebarNav .nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-route') === route);
+    });
+    document.getElementById('sidebar')?.classList.remove('open');
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function render() {
+    updateSidebarBadges();
+    const host = document.getElementById('appContent');
+    if (!host) return;
+
+    if (currentRoute === 'dashboard') renderDashboard(host);
+    else if (currentRoute === 'nxcam') renderNxCam(host);
+    else if (currentRoute === 'sinumerik') renderSinumerik(host);
+    else if (currentRoute === 'machining') renderMachining(host);
+    else if (currentRoute === 'simulator') {
+      const payload = pendingSimulatorPayload;
+      pendingSimulatorPayload = null;
+      window.CNCSimulator3D.mount(host, payload);
+    }
+    else if (currentRoute === 'calculators') window.CNCCalculators.mount(host);
+    else if (currentRoute === 'training') renderTraining(host);
+    else if (currentRoute === 'settings') renderSettings(host);
+
+    // Renderowanie wzorów matematycznych ($...$ / $$...$$) przez KaTeX (jeśli CDN dostępny)
+    if (currentRoute !== 'simulator' && typeof window.renderMathInElement === 'function') {
+      try {
+        window.renderMathInElement(host, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '$', right: '$', display: false }
+          ],
+          throwOnError: false
+        });
+      } catch (_) { /* brak KaTeX - wzory zostają jako tekst */ }
+    }
+  }
+
+  // ==========================================================================
+  // PUBLICZNE API KONTROLERA (window.CNCApp)
+  // ==========================================================================
+  window.CNCApp = {
+    navigate,
+    render,
+    toast,
+
+    toggleSidebar() {
+      document.getElementById('sidebar')?.classList.toggle('open');
+    },
+
+    closeModal() {
+      document.getElementById('appModal')?.classList.remove('open');
+    },
+
+    // Zakładki i Notatki
+    toggleBookmarkEncoded(encoded) {
+      const item = JSON.parse(decodeURIComponent(encoded));
+      const added = window.CNCState.toggleBookmark(item);
+      toast(added ? 'Dodano do zakładek!' : 'Usunięto z zakładek.');
+      render();
+    },
+
+    removeBookmarkById(id) {
+      window.CNCState.toggleBookmark({ id });
+      render();
+    },
+
+    saveNote(itemId) {
+      const el = document.getElementById(`noteInput_${itemId}`);
+      if (!el) return;
+      window.CNCState.setNote(itemId, el.value);
+      toast('Zapisano osobistą notatkę!');
+      updateSidebarBadges();
+    },
+
+    openDeepItem(route, subType, targetId) {
+      if (route === 'nxcam') {
+        if (subType === 'op') { uiState.nxSubTab = 'ops'; uiState.nxCatFilter = 'all'; uiState.nxSelectedOpId = targetId; }
+        else if (subType === 'fund') { uiState.nxSubTab = 'fund'; }
+      } else if (route === 'sinumerik') {
+        if (subType === 'cycle') { uiState.sinuSubTab = 'cycles'; uiState.sinuCycleFilter = 'all'; uiState.sinuSelectedCycleId = targetId; }
+        else if (subType === 'wop') { uiState.sinuSubTab = 'wop'; }
+      } else if (route === 'machining') {
+        if (subType === 'theory') uiState.machSubTab = 'theory';
+      }
+      navigate(route);
+    },
+
+    // Wyszukiwarka
+    triggerSearch(q) {
+      const input = document.getElementById('globalSearchInput');
+      if (!input) return;
+      input.value = q;
+      input.focus();
+      input.dispatchEvent(new Event('input'));
+    },
+
+    pickSearchResult(idx) {
+      const res = currentSearchResults[idx];
+      if (!res) return;
+      const input = document.getElementById('globalSearchInput');
+      if (input && input.value.trim()) {
+        window.CNCState.addSearchQuery(input.value.trim());
+      }
+      document.getElementById('searchDropdown')?.classList.remove('open');
+      res.action();
+    },
+
+    // NX CAM akcje
+    setNxPrefs(lang, dlgStyle) {
+      window.CNCState.update((s) => {
+        if (lang) s.theme.nxLang = lang;
+        if (dlgStyle) s.theme.nxDialogStyle = dlgStyle;
+      });
+      render();
+    },
+    setNxSubTab(tab) { uiState.nxSubTab = tab; render(); },
+    setNxCat(cat) { uiState.nxCatFilter = cat; uiState.nxParamSearch = ''; render(); },
+    selectNxOp(opId) {
+      uiState.nxSelectedOpId = opId;
+      uiState.nxSelectedNodeId = 'main';
+      uiState.nxParamSearch = '';
+      const op = window.CNCData.nxCam.operations.find((x) => x.id === opId);
+      if (op) {
+        window.CNCState.addRecentItem({ id: op.id, category: 'NX CAM', title: `${op.namePl} (${op.nameEn})`, route: 'nxcam', subType: 'op', targetId: op.id });
+      }
+      render();
+    },
+    selectNxNode(nodeId) { uiState.nxSelectedNodeId = nodeId; uiState.nxParamSearch = ''; render(); },
+    setNxParamSearch(val) {
+      uiState.nxParamSearch = val;
+      render();
+      const inp = document.querySelector('.nx-explorer-tree input[type="search"]');
+      if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+    },
+
+    // Sinumerik akcje
+    setSinuTab(tab) { uiState.sinuSubTab = tab; render(); },
+    selectSinuArea(areaId) { uiState.sinuAreaId = areaId; uiState.sinuSkIndex = 0; render(); },
+    selectSinuSk(idx) { uiState.sinuSkIndex = idx; render(); },
+    selectSinuMcp(keyId) { uiState.sinuMcpKeyId = keyId; render(); },
+    setSinuCycleFilter(f) { uiState.sinuCycleFilter = f; render(); },
+    selectSinuCycle(cId) {
+      uiState.sinuSelectedCycleId = cId;
+      const c = window.CNCData.sinumerikCycles.find((x) => x.id === cId);
+      if (c) {
+        window.CNCState.addRecentItem({ id: c.id, category: 'Sinumerik', title: `${c.code} — ${c.title}`, route: 'sinumerik', subType: 'cycle', targetId: c.id });
+      }
+      render();
+    },
+    updateCycleGenerator(cId) {
+      const c = window.CNCData.sinumerikCycles.find((x) => x.id === cId);
+      const out = document.getElementById('generatedCycleCall');
+      if (!c || !out) return;
+      const inputs = Array.from(document.querySelectorAll('.cyc-gen-input')).map((el) => el.value.trim());
+      const baseCode = c.genName || c.code.split(' ')[0];
+      const prefix = c.modalSupport ? 'MCALL ' : '';
+      out.textContent = `${prefix}${baseCode}(${inputs.join(', ')})`;
+    },
+    copyGeneratedCycle() {
+      const txt = document.getElementById('generatedCycleCall')?.textContent || '';
+      if (navigator.clipboard && txt) {
+        navigator.clipboard.writeText(txt);
+        toast('Skopiowano wywołanie cyklu do schowka!');
+      }
+    },
+    sendCycleExampleToSim(cId) {
+      const c = window.CNCData.sinumerikCycles.find((x) => x.id === cId);
+      if (!c) return;
+      const isLathe = c.group === 'turning';
+      let blank;
+      if (!isLathe) blank = { lx: 150, ly: 120, lz: 30, ox: 0, oy: 0, oz: -30 };
+      else if (c.id === 'cycle93_97') blank = { diameter: 16, length: 40, zFront: 0 };
+      else blank = { diameter: 54, length: 75, zFront: 0.5 };
+      pendingSimulatorPayload = { code: c.example, mode: isLathe ? 'lathe' : 'mill', blank };
+      navigate('simulator');
+    },
+    setWopMode(m) { uiState.sinuWopMode = m; render(); },
+    setSinuGcodeFilter(val) {
+      uiState.sinuGcodeFilter = val;
+      render();
+      const inp = document.querySelector('#appContent input[type="search"]');
+      if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+    },
+
+    // Obróbka skrawaniem akcje
+    setMachTab(t) { uiState.machSubTab = t; render(); },
+    selectIsoSlot(idx) { uiState.isoActiveSlot = idx; render(); },
+    setIsoSlotChar(idx, ch) { uiState.isoCodeSelected[idx] = ch; render(); },
+    loadIsoPreset(arr) { uiState.isoCodeSelected = [...arr]; render(); },
+    setThreadFilter(val) {
+      uiState.threadFilter = val;
+      render();
+      const inp = document.querySelector('#appContent input[type="search"]');
+      if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+    },
+
+    // Szkolenia, Quiz i Własna Wiki
+    setTrainTab(t) { uiState.trainSubTab = t; render(); },
+    openNewWikiModal() { openWikiModal(null); },
+    openEditWikiModal(id) { openWikiModal(id); },
+    saveWikiModal(existingId) {
+      const title = document.getElementById('mwTitle')?.value.trim();
+      const content = document.getElementById('mwContent')?.value.trim();
+      if (!title || !content) {
+        toast('Podaj tytuł oraz treść wpisu Wiki!');
+        return;
+      }
+      const entry = {
+        id: existingId || ('cw-' + Date.now()),
+        category: document.getElementById('mwCat')?.value.trim() || 'Własne notatki',
+        tags: (document.getElementById('mwTags')?.value || '').split(',').map((x) => x.trim()).filter(Boolean),
+        title,
+        summary: document.getElementById('mwSummary')?.value.trim() || '',
+        content,
+        codeExample: document.getElementById('mwCode')?.value.trim() || '',
+        updatedAt: new Date().toISOString()
+      };
+      window.CNCState.update((s) => {
+        const idx = s.customWiki.findIndex((x) => x.id === entry.id);
+        if (idx >= 0) s.customWiki[idx] = entry;
+        else s.customWiki.unshift(entry);
+      });
+      this.closeModal();
+      toast('Zapisano wpis w Twojej bazie Wiki!');
+      render();
+    },
+    deleteWikiEntry(id) {
+      if (!confirm('Usunąć ten wpis z własnej Wiki?')) return;
+      window.CNCState.update((s) => {
+        s.customWiki = s.customWiki.filter((x) => x.id !== id);
+      });
+      render();
+    },
+    toggleLabStep(key, checked) {
+      window.CNCState.update((s) => {
+        if (checked) s.trainingProgress.completedSteps[key] = true;
+        else delete s.trainingProgress.completedSteps[key];
+      });
+      render();
+    },
+    answerQuiz(qId, optIdx) {
+      uiState.quizAnswers[qId] = optIdx;
+      render();
+    },
+    submitQuiz() {
+      uiState.quizSubmitted = true;
+      const quiz = window.CNCData.training.quiz;
+      let score = 0;
+      quiz.forEach((q) => { if (uiState.quizAnswers[q.id] === q.correct) score++; });
+      window.CNCState.update((s) => {
+        const prev = s.trainingProgress.quizBestScores.main?.score || 0;
+        if (score >= prev) {
+          s.trainingProgress.quizBestScores.main = { score, total: quiz.length, date: new Date().toISOString() };
+        }
+      });
+      render();
+    },
+    resetQuiz() {
+      uiState.quizAnswers = {};
+      uiState.quizSubmitted = false;
+      render();
+    },
+
+    // Motyw i Synchronizacja
+    updateThemeField(field, val) {
+      // Bez ponownego renderowania widoku - inaczej zamykałby się próbnik koloru podczas przeciągania
+      window.CNCState.update((s) => {
+        s.theme[field] = val;
+      });
+      window.CNCTheme.apply(window.CNCState.get().theme);
+      if (field === 'accentPrimary') {
+        const p = document.getElementById('clrPriPicker'); if (p && p.value !== val && /^#[0-9a-fA-F]{6}$/.test(val)) p.value = val;
+        const tx = document.getElementById('clrPriText'); if (tx && tx.value !== val) tx.value = val;
+      } else if (field === 'accentSecondary') {
+        const p = document.getElementById('clrSecPicker'); if (p && p.value !== val && /^#[0-9a-fA-F]{6}$/.test(val)) p.value = val;
+        const tx = document.getElementById('clrSecText'); if (tx && tx.value !== val) tx.value = val;
+      } else if (field === 'fontScale') {
+        const lbl = document.getElementById('lblFontScale');
+        if (lbl) lbl.textContent = `Skala czcionki (${Math.round(Number(val) * 100)}%)`;
+      }
+    },
+    setAccentPair(pri, sec) {
+      window.CNCState.update((s) => {
+        s.theme.accentPrimary = pri;
+        s.theme.accentSecondary = sec;
+      });
+      window.CNCTheme.apply(window.CNCState.get().theme);
+      render();
+    },
+    async connectGistSync() {
+      const token = document.getElementById('syncTokenInput')?.value.trim() || '';
+      const gistId = document.getElementById('syncGistIdInput')?.value.trim() || '';
+      window.CNCSync.setConfig({ token, gistId });
+      try {
+        if (gistId) {
+          await window.CNCSync.pullFromCloud(true);
+          toast('Połączono z podanym Gistem i pobrano stan!');
+        } else {
+          const res = await window.CNCSync.findOrCreateGist();
+          toast(res.action === 'created' ? 'Utworzono nowy prywatny Gist na Twoim GitHubie!' : 'Znaleziono istniejący Gist i zsynchronizowano stan!');
+        }
+        render();
+      } catch (err) {
+        toast(err.message || 'Błąd połączenia z GitHub Gist.');
+      }
+    },
+    async manualPushSync() {
+      const ok = await window.CNCSync.pushToCloud();
+      toast(ok ? 'Wysłano aktualny stan do GitHub Gist!' : 'Skonfiguruj najpierw token GitHub w Ustawieniach.');
+    },
+    async manualPullSync() {
+      const ok = await window.CNCSync.pullFromCloud(true);
+      toast(ok ? 'Pobrano najnowszy stan z chmury GitHub Gist!' : 'Skonfiguruj najpierw token GitHub w Ustawieniach.');
+      if (ok) render();
+    },
+    async quickSyncNow() {
+      const cfg = window.CNCSync.getConfig();
+      if (!cfg.token || !cfg.gistId) {
+        navigate('settings');
+        toast('Wklej token GitHub, aby włączyć synchronizację między urządzeniami.');
+        return;
+      }
+      await this.manualPullSync();
+    },
+    handleJsonImport(inputEl) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      window.CNCSync.importJsonFile(file, (err) => {
+        if (err) toast('Błędny format pliku JSON.');
+        else {
+          toast('Zaimportowano pełny stan aplikacji!');
+          render();
+        }
+      });
+    }
+  };
+
+  // Gdy z chmury (Gist) przyjdzie nowszy stan - odśwież widok (poza symulatorem, żeby nie przerywać symulacji)
+  window.addEventListener('cnc-state-replaced', () => {
+    window.CNCTheme.apply(window.CNCState.get().theme);
+    if (currentRoute !== 'simulator') render();
+    else updateSidebarBadges();
+  });
+
+  // Start aplikacji po załadowaniu DOM
+  window.addEventListener('DOMContentLoaded', () => {
+    window.CNCTheme.apply(window.CNCState.get().theme);
+    window.CNCSync.onStatusChange(updateSyncIndicator);
+    updateSyncIndicator(window.CNCSync.getConfig());
+    initGlobalSearch();
+    render();
+  });
+})();

@@ -1,0 +1,587 @@
+/* ==========================================================================
+   SINUMERIK — ENCYKLOPEDIA CYKLI OBRÓBKOWYCH + INTERAKTYWNY GENERATOR KODU
+   Zawiera pełne rozpiski parametrów wszystkich kluczowych cykli wiertarskich,
+   frezarskich i tokarskich z instrukcji uczelnianych i dokumentacji Siemens.
+   ========================================================================== */
+(function () {
+  const SINUMERIK_CYCLES = [
+    // ==================== WIERCENIE, GWINTOWANIE I SZYKI OTWORÓW ====================
+    {
+      id: 'cycle81',
+      code: 'CYCLE81',
+      group: 'drilling',
+      groupLabel: 'Wiercenie i Gwintowanie',
+      title: 'Wiercenie proste, nawiercanie, centrowanie',
+      syntax: 'CYCLE81(RTP, RFP, SDIS, DP, DPR)',
+      modalSupport: true,
+      summary: 'Podstawowy cykl wiercenia ciągłego na pełną głębokość bez postoju na dnie. Narzędzie dojeżdża ruchem szybkim G0 do wysokości `RFP + SDIS`, wierci ruchem roboczym G1 do `DP` (lub o `DPR`) i natychmiast wraca na G0 do płaszczyzny wycofania `RTP`.',
+      tips: 'Podajesz zamiennie `DP` (współrzędna absolutna dna, np. `-15`) ALBO `DPR` (głębokość przyrostowa od `RFP` bez znaku, np. `15` — wtedy pole `DP` zostaw puste przed przecinkiem!). Do wielu otworów poprzedź cykl słowem `MCALL`.',
+      example: 'G17 G90 G54 G71\nT="NAWIERTAK_10" D1\nM6\nS2000 F240 M3 M8\nMCALL CYCLE81(10, 0, 2, -3.5, )\nG0 X20 Y20\nX80 Y20\nX80 Y60\nX20 Y60\nMCALL\nG0 Z100 M5 M9\nM30',
+      params: [
+        { name: 'RTP', label: 'Płaszczyzna wycofania (absolutnie)', unit: 'mm', def: '10', desc: 'Bezpieczna wysokość Z nad detalem, na którą wiertło wraca ruchem szybkim G0 po zakończeniu otworu.' },
+        { name: 'RFP', label: 'Płaszczyzna odniesienia (absolutnie)', unit: 'mm', def: '0', desc: 'Współrzędna Z powierzchni materiału, od której zaczyna się fizyczny otwór (np. `0` na górze detalu lub `-10` na dnie kieszeni).' },
+        { name: 'SDIS', label: 'Odstęp bezpieczeństwa (bez znaku!)', unit: 'mm', def: '2', desc: 'Dystans bezpieczeństwa przed powierzchnią `RFP`, na którym kończy się ruch szybki G0 i zaczyna ruch roboczy G1 (`Z_start_G1 = RFP + SDIS`).' },
+        { name: 'DP', label: 'Głębokość końcowa (absolutnie)*', unit: 'mm', def: '-15', desc: 'Współrzędna Z dna otworu (do wierzchołka wiertła). Jeśli używasz `DPR`, zostaw puste.' },
+        { name: 'DPR', label: 'Głębokość końcowa od RFP (bez znaku)*', unit: 'mm', def: '', desc: 'Alternatywna głębokość przyrostowa liczona od `RFP` bez znaku minus.' }
+      ]
+    },
+
+    {
+      id: 'cycle82',
+      code: 'CYCLE82',
+      group: 'drilling',
+      groupLabel: 'Wiercenie i Gwintowanie',
+      title: 'Wiercenie z postojem na dnie (Pogłębianie / Fazowanie)',
+      syntax: 'CYCLE82(RTP, RFP, SDIS, DP, DPR, DTB)',
+      modalSupport: true,
+      summary: 'Działa identycznie jak `CYCLE81`, ale po osiągnięciu głębokości końcowej `DP` zatrzymuje posuw na czas `DTB` (wrzeciono obraca się dalej), dzięki czemu ostrze idealnie wyrównuje i wygładza dno pogłębienia walcowego lub stożkowej fazy!',
+      tips: 'Pierwszy wybór do pogłębiania pod łby śrub imbusowych DIN 912 i fazowania krawędzi otworów, gdzie bez postoju zostają ślady drgań („tarka”) na stożku.',
+      example: 'T="FAZOWNIK_90" D1\nM6\nS1500 F180 M3 M8\nMCALL CYCLE82(10, 0, 2, -5.5, , 0.4)\nG0 X25 Y25\nX75 Y25\nMCALL',
+      params: [
+        { name: 'RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość powrotu G0 po otworze.' },
+        { name: 'RFP', label: 'Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Poziom Z powierzchni otworu.' },
+        { name: 'SDIS', label: 'Odstęp bezpieczeństwa (bez znaku)', unit: 'mm', def: '2', desc: 'Zapas przed `RFP` dla przejścia z G0 na G1.' },
+        { name: 'DP', label: 'Głębokość końcowa (abs)*', unit: 'mm', def: '-5.5', desc: 'Współrzędna Z końca wiercenia/pogłębiania.' },
+        { name: 'DPR', label: 'Głębokość przyrostowa od RFP*', unit: 'mm', def: '', desc: 'Głębokość względem `RFP` (gdy `DP` puste).' },
+        { name: 'DTB', label: 'Czas postoju na dnie', unit: 's (lub obr gdy <0)', def: '0.4', desc: 'Wartość dodatnia (np. `0.4`) oznacza sekundy; wartość ujemna (np. `-2`) oznacza liczbę pełnych obrotów wrzeciona na dnie!' }
+      ]
+    },
+
+    {
+      id: 'cycle83',
+      code: 'CYCLE83',
+      group: 'drilling',
+      groupLabel: 'Wiercenie i Gwintowanie',
+      title: 'Wiercenie głębokiego otworu (Łamanie wióra / Pełne odwiórowanie)',
+      syntax: 'CYCLE83(RTP, RFP, SDIS, DP, DPR, FDEP, FDPR, DAM, DTB, DTS, FRF, VARI, _AXN, _MDEP, _VRT, _DTD, _DIS1)',
+      modalSupport: true,
+      summary: 'Kompletny, 17-parametrowy cykl głębokiego wiercenia dla otworów o stosunku głębokości $L/D > 2\div 3$ (szczególnie wiertłami HSS bez wewnętrznego chłodziwa). Obsługuje zarówno krótkie odskoki łamiące wiór (`VARI=0`), jak i pełne wyjazdy z otworu do `RTP` w celu wyrzucenia wiórów (`VARI=1`) z automatyczną degresją kroku!',
+      tips: 'Zasada z Instrukcji 3: Pierwszą głębokość `FDPR` dobieraj w granicach $1.5 \div 2.5 \cdot D$. Przy `VARI=1` wiertło po wyjeździe na `RTP` wraca w głąb otworu ruchem szybkim G0 i zatrzymuje się bezpiecznie w odległości `_DIS1` (np. 1 mm) nad poprzednim dnem!',
+      example: '; ZADANIE 3 - Wiercenie glebokie otworow pod M10 wiertlem fi 8.5\nG17 G90 G54 G71\nT="WIERTLO_8_5" D1\nM6\nS1100 F130 M3 M8\nMCALL CYCLE83(10, 0, 2, -28, , , 10, 2, 0, 0, 0.8, 1, 3, 4, 1, 0, 1)\nG0 X10 Y10\nX140\nY90\nX10\nHOLES2(75, 50, 20, 0, 60, 6)\nMCALL\nG0 Z100 M5 M9\nM30',
+      params: [
+        { name: 'RTP', label: '1. Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość pełnego wyjazdu po wióry i na końcu cyklu.' },
+        { name: 'RFP', label: '2. Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Poziom początku otworu.' },
+        { name: 'SDIS', label: '3. Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Odstęp bez znaku nad `RFP`.' },
+        { name: 'DP', label: '4. Głębokość końcowa (abs)*', unit: 'mm', def: '-28', desc: 'Docelowa współrzędna Z dna otworu.' },
+        { name: 'DPR', label: '5. Głębokość końcowa od RFP*', unit: 'mm', def: '', desc: 'Alternatywna głębokość przyrostowa bez znaku.' },
+        { name: 'FDEP', label: '6. Pierwsza głębokość wiercenia (abs)*', unit: 'mm', def: '', desc: 'Absolutna współrzędna Z pierwszego zagłębienia (zostaw puste jeśli podajesz `FDPR`).' },
+        { name: 'FDPR', label: '7. Pierwsza głębokość od RFP (bez znaku)*', unit: 'mm', def: '10', desc: 'Długość pierwszego wióra od `RFP` (zwykle 1.5–2.5 × D).' },
+        { name: 'DAM', label: '8. Degresja (zmniejszanie kroku)', unit: 'mm', def: '2', desc: 'O ile mm zmniejszać każdy kolejny krok w głąb otworu ($L_2 = L_1 - \\text{DAM}$); `0` = stały krok równy `FDPR`.' },
+        { name: 'DTB', label: '9. Postój na każdym kroku', unit: 's', def: '0', desc: 'Czas oczekiwania na złamanie wióra po każdym zagłębieniu.' },
+        { name: 'DTS', label: '10. Postój na górze po wycofaniu', unit: 's', def: '0', desc: 'Czas na spłukanie wiórów z rowków chłodziwem po wyjeździe na `RTP` (`VARI=1`).' },
+        { name: 'FRF', label: '11. Współczynnik posuwu dla 1. kroku', unit: '0.001..1', def: '0.8', desc: 'Redukcja posuwu na samym wejściu w materiał (np. `0.8` = 80% F dla łagodnego centrowania lub twardego naskórka).' },
+        { name: 'VARI', label: '12. Rodzaj obróbki (0=łamanie, 1=wyjazd)', unit: '0 | 1', def: '1', desc: '`0` = Łamanie wióra (krótkie cofnięcie o `_VRT`); `1` = Usuwanie wiórów (pełny wyjazd z otworu do `RTP`).' },
+        { name: '_AXN', label: '13. Oś narzędzia*', unit: '1|2|3', def: '3', desc: 'Oś wiercenia (`3` = oś Z dla G17).' },
+        { name: '_MDEP', label: '14. Minimalny krok wiercenia*', unit: 'mm', def: '4', desc: 'Dolny limit kroku przy aktywnej degresji `DAM`, aby kroki nie spadły niemal do zera.' },
+        { name: '_VRT', label: '15. Droga cofnięcia przy łamaniu wióra*', unit: 'mm', def: '1', desc: 'Odsunięcie dla `VARI=0` (domyślnie 1 mm gdy wpisano 0).' },
+        { name: '_DTD', label: '16. Postój na dnie końcowym*', unit: 's', def: '0', desc: 'Czas oczekiwania po osiągnięciu pełnej głębokości `DP`.' },
+        { name: '_DIS1', label: '17. Odstęp przed poprzednim dnem*', unit: 'mm', def: '1', desc: 'Bezpieczny zapas przy szybkim powrocie G0 w głąb otworu przy `VARI=1` (`0` = dobór automatyczny).' }
+      ]
+    },
+
+    {
+      id: 'cycle84',
+      code: 'CYCLE84 (oraz CYCLE840)',
+      group: 'drilling',
+      groupLabel: 'Wiercenie i Gwintowanie',
+      title: 'Gwintowanie sztywne bez oprawki kompensacyjnej (Rigid Tapping)',
+      syntax: 'CYCLE84(RTP, RFP, SDIS, DP, DPR, DTB, SDAC, MPIT, PIT, POSS, SST, SST1, _AXN)',
+      modalSupport: true,
+      summary: 'Standardowy na wszystkich nowoczesnych centrach CNC cykl gwintowania sztywnego (wykorzystuje sprzężenie serwo wrzeciona z osią Z w trybie `G331`/`G332` bez pływającej oprawki). Pozwala nawet wycofywać gwintownik z większymi obrotami `SST1` niż przy nacinaniu `SST`! (`CYCLE840` służy wyłącznie do starszych maszyn z oprawką kompensacyjną na `G33`).',
+      tips: 'Podajesz ALBO `MPIT` (rozmiar gwintu zwykłego M: np. `10` dla M10), ALBO jawny skok w mm w parametrze `PIT` (np. `1.5` dla M10×1.5 lub `1.0` dla drobnozwojnego M10×1)! Wartość ujemna `MPIT`/`PIT` nacina **gwint lewy**!',
+      example: 'T="GWINTOWNIK_M10" D1\nM6\nM8\nMCALL CYCLE84(10, 0, 3, -22, , 0.2, 3, , 1.5, 0, 400, 600, 3)\nG0 X10 Y10\nX140 Y10\nX140 Y90\nX10 Y90\nMCALL\nG0 Z100 M5 M9',
+      params: [
+        { name: 'RTP', label: '1. Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość odjazdu nad detalem.' },
+        { name: 'RFP', label: '2. Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Wysokość Z początku gwintu.' },
+        { name: 'SDIS', label: '3. Odstęp bezpieczeństwa (większy!)', unit: 'mm', def: '3', desc: 'Zalecany min. 2–4 mm (droga rozpędzania synchronizacji wrzeciona przed wejściem gwintownika!).' },
+        { name: 'DP', label: '4. Głębokość gwintu (abs)*', unit: 'mm', def: '-22', desc: 'Musi być płytsza o min. 3–5 mm od dna walcowego wywierconego otworu ślepego!' },
+        { name: 'DPR', label: '5. Głębokość od RFP*', unit: 'mm', def: '', desc: 'Głębokość przyrostowa (gdy `DP` puste).' },
+        { name: 'DTB', label: '6. Postój na dnie przed rewersem', unit: 's', def: '0.2', desc: 'Krótka pauza przy nawrocie.' },
+        { name: 'SDAC', label: '7. Kierunek wrzeciona po cyklu', unit: '3|4|5', def: '3', desc: '`3` = M3, `4` = M4, `5` = M5 (stop).' },
+        { name: 'MPIT', label: '8. Rozmiar gwintu metrycznego M*', unit: '3..48', def: '', desc: 'Np. `8` dla M8, `10` dla M10 (zostaw puste jeśli podajesz dokładny skok w `PIT`).' },
+        { name: 'PIT', label: '9. Skok gwintu bezpośrednio w mm*', unit: 'mm', def: '1.5', desc: 'Skok zarysu w mm (`+` gwint prawy, `-` gwint lewy). Obowiązkowy dla gwintów drobnozwojnych i calowych!' },
+        { name: 'POSS', label: '10. Kąt orientacji wrzeciona SPOS', unit: '°', def: '0', desc: 'Kąt startowy wrzeciona (pozwala powtórnie wejść dokładnie w ten sam zwój gwintu!).' },
+        { name: 'SST', label: '11. Obroty przy nacinaniu gwintu', unit: 'obr/min', def: '400', desc: 'Prędkość obrotowa wrzeciona podczas wkręcania.' },
+        { name: 'SST1', label: '12. Obroty przy wycofywaniu', unit: 'obr/min', def: '600', desc: 'Prędkość obrotowa wykręcania gwintownika.' },
+        { name: '_AXN', label: '13. Oś narzędzia', unit: '1|2|3', def: '3', desc: '`3` = oś Z w płaszczyźnie G17.' }
+      ]
+    },
+
+    {
+      id: 'cycle85_86',
+      code: 'CYCLE85 / CYCLE86',
+      group: 'drilling',
+      groupLabel: 'Wiercenie i Gwintowanie',
+      title: 'Rozwiercanie dokładne (CYCLE85) i Wytaczanie z odskokiem (CYCLE86)',
+      syntax: 'CYCLE85(RTP, RFP, SDIS, DP, DPR, DTB, FFR, RFF)',
+      modalSupport: true,
+      summary: '`CYCLE85` to cykl rozwiercania z niezależnym posuwem roboczym `FFR` przy wjeździe oraz kontrolowanym posuwem wycofania `RFF` (rozwiertaka nie wyrywa się na G0 w górę, by nie zostawić spiralnych rys!). `CYCLE86` to cykl wytaczania jednoostrzowego: zatrzymuje wrzeciono na dnie (`SPOS`), odsuwa ostrze od ścianki (`RPA`, `RPO`) i wyjeżdża czysto na G0.',
+      tips: 'Pod rozwiertak Ø12H7 wierć na Ø11.7–11.8 mm, ustaw niską prędkość skrawania Vc ≈ 10–16 m/min (HSS-E), obfite chłodziwo M8 i posuw roboczy powrotny `RFF` równy 100%–150% `FFR`.',
+      example: 'T="ROZWIERTAK_12H7" D1\nM6\nS380 M3 M8\nMCALL CYCLE85(10, 0, 2, -20, , 0.3, 95, 140)\nG0 X40 Y30\nX100 Y30\nMCALL',
+      params: [
+        { name: 'RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość powrotu nad detal.' },
+        { name: 'RFP', label: 'Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Górna płaszczyzna otworu.' },
+        { name: 'SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Zapas przed `RFP`.' },
+        { name: 'DP', label: 'Głębokość końcowa (abs)*', unit: 'mm', def: '-20', desc: 'Współrzędna Z końca rozwiercania.' },
+        { name: 'DPR', label: 'Głębokość od RFP*', unit: 'mm', def: '', desc: 'Głębokość przyrostowa.' },
+        { name: 'DTB', label: 'Postój na dnie', unit: 's', def: '0.3', desc: 'Krótki postój na dnie przed wyjazdem.' },
+        { name: 'FFR', label: 'Posuw roboczy rozwiercania', unit: 'mm/min', def: '95', desc: 'Prędkość posuwu przy ruchu w głąb otworu.' },
+        { name: 'RFF', label: 'Posuw wycofania z otworu', unit: 'mm/min', def: '140', desc: 'Prędkość posuwu roboczego podczas wyjazdu z otworu H7.' }
+      ]
+    },
+
+    {
+      id: 'holes1_holes2',
+      code: 'HOLES1 / HOLES2 / CYCLE801',
+      genName: 'HOLES2',
+      group: 'drilling',
+      groupLabel: 'Wiercenie i Gwintowanie',
+      title: 'Szyki pozycji otworów: Rząd (HOLES1), Okrąg (HOLES2) i Siatka (CYCLE801)',
+      syntax: 'HOLES2(CPA, CPO, RAD, STA1, INDA, NUM)',
+      modalSupport: false,
+      summary: 'Cykle geometryczne wywoływane WEWNĄTRZ aktywnego bloku `MCALL CYCLE81..86`! Zamiast rozpisywać ręcznie trygonometrię otworów kołnierza, wywołujesz `MCALL CYCLE83(...)`, a w następnej linii `HOLES2(...)` — Sinumerik sam wykona wiercenie we wszystkich punktach na okręgu!',
+      tips: 'W `HOLES2`: jeśli `INDA = 0`, Sinumerik sam równomiernie podzieli pełne 360° przez liczbę otworów `NUM`! W `HOLES1(SPCA, SPCO, STA1, FDIS, DBH, NUM)` podajesz punkt odniesienia, kąt linii rzędu, odległość pierwszego otworu, podziałkę między otworami i liczbę otworów.',
+      example: 'MCALL CYCLE81(10, 0, 2, -16, )\nHOLES2(75, 50, 30, 0, 60, 6) ; 6 otworow na R=30 co 60 stopni wokół (75,50)\nMCALL',
+      params: [
+        { name: 'CPA', label: 'Współrzędna X środka okręgu (abs)', unit: 'mm', def: '75', desc: 'Odcięta środka okręgu podziałowego (oś X w G17).' },
+        { name: 'CPO', label: 'Współrzędna Y środka okręgu (abs)', unit: 'mm', def: '50', desc: 'Rzędna środka okręgu podziałowego (oś Y w G17).' },
+        { name: 'RAD', label: 'Promień okręgu podziałowego', unit: 'mm', def: '30', desc: 'Promień okręgu (uwaga: promień R, czyli połowa średnicy podziałowej!).' },
+        { name: 'STA1', label: 'Kąt początkowy 1. otworu', unit: '°', def: '0', desc: 'Kąt pierwszego otworu liczony od dodatniej osi +X (CCW).' },
+        { name: 'INDA', label: 'Kąt podziałki między otworami', unit: '°', def: '60', desc: 'Kąt między kolejnymi otworami (`+` CCW, `-` CW, `0` = automatyczny pełny podział 360°/NUM).' },
+        { name: 'NUM', label: 'Liczba otworów na okręgu', unit: 'szt.', def: '6', desc: 'Łączna liczba wykonywanych otworów.' }
+      ]
+    },
+
+    // ==================== CYKLE FREZARSKIE ====================
+    {
+      id: 'cycle71',
+      code: 'CYCLE71',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie',
+      title: 'Frezowanie płaszczyzny (Planowanie prostokąta)',
+      syntax: 'CYCLE71(_RTP, _RFP, _SDIS, _DP, _PA, _PO, _LENG, _WID, _STA, _MID, _MIDA, _FDP, _FALD, _FFP1, _VARI, _FDP1)',
+      modalSupport: false,
+      summary: 'Gotowy cykl planowania powierzchni prostokątnej z automatycznym wybiegiem głowicy poza krawędź materiału, wyborem kierunku (równolegle do X lub Y, jednokierunkowo lub Zygzakiem) oraz podziałem na obróbkę zgrubną i wykańczającą!',
+      tips: 'Znak `_LENG` i `_WID` określa, w którą ćwiartkę od narożnika startowego `(_PA, _PO)` rozciąga się prostokąt (np. dodatnie `+100, +80` oznaczają, że `(_PA, _PO)` to lewy dolny narożnik!). Parametr `_VARI` składa się z dwóch cyfr: jedności (`1`=zgrubna, `2`=wykańczająca), dziesiątki (`10`=równolegle do X jednokierunkowo, `20`=równolegle do Y, `30`=Zygzak w X, `40`=Zygzak w Y) — np. `31` = zgrubnie Zygzakiem wzdłuż X!',
+      example: 'G17 G90 G54 G71\nT="GLOWICA_40" D1\nM6\nS1900 M3 M8\nCYCLE71(15, 2, 2, 0, 0, 0, 120, 80, 0, 2, 28, 5, 0, 750, 31, 2)\nG0 Z100 M5 M9\nM30',
+      params: [
+        { name: '_RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '15', desc: 'Wysokość bezpiecznego odjazdu Z.' },
+        { name: '_RFP', label: 'Płaszczyzna odniesienia (góra surówki)', unit: 'mm', def: '2', desc: 'Poziom Z przed splanowaniem (np. `+2` dla 2 mm naddatku).' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Odstęp bez znaku.' },
+        { name: '_DP', label: 'Głębokość końcowa (poziom po planowaniu)', unit: 'mm', def: '0', desc: 'Docelowa powierzchnia Z0 gotowego detalu.' },
+        { name: '_PA', label: 'Narożnik początkowy X', unit: 'mm', def: '0', desc: 'Współrzędna X punktu odniesienia prostokąta.' },
+        { name: '_PO', label: 'Narożnik początkowy Y', unit: 'mm', def: '0', desc: 'Współrzędna Y punktu odniesienia prostokąta.' },
+        { name: '_LENG', label: 'Długość prostokąta w X (ze znakiem)', unit: 'mm', def: '120', desc: 'Wymiar wzdłuż X.' },
+        { name: '_WID', label: 'Szerokość prostokąta w Y (ze znakiem)', unit: 'mm', def: '80', desc: 'Wymiar wzdłuż Y.' },
+        { name: '_STA', label: 'Kąt obrotu prostokąta', unit: '°', def: '0', desc: 'Kąt pochylenia względem osi X.' },
+        { name: '_MID', label: 'Maks. głębokość warstwy Z (ap)', unit: 'mm', def: '2', desc: 'Maksymalne zebranie osiowe w jednym przejściu.' },
+        { name: '_MIDA', label: 'Maks. szerokość skrawania (ae)', unit: 'mm', def: '28', desc: 'Krok boczny głowicy (zwykle 65–75% D).' },
+        { name: '_FDP', label: 'Droga wybiegu w kierunku skrawania', unit: 'mm', def: '5', desc: 'Dodatkowy wybieg poza krawędź prostokąta.' },
+        { name: '_FALD', label: 'Naddatek wykańczający na dnie', unit: 'mm', def: '0', desc: 'Naddatek pozostawiany przy zgrubnym planowaniu.' },
+        { name: '_FFP1', label: 'Posuw roboczy planowania', unit: 'mm/min', def: '750', desc: 'Prędkość posuwowa w płaszczyźnie XY.' },
+        { name: '_VARI', label: 'Tryb (np. 31 = zgrubna Zygzak X, 32 = wyk.)', unit: 'kod', def: '31', desc: 'Jedności: 1=zgrubna, 2=wykańczająca; Dziesiątki: 1=X zig, 2=Y zig, 3=X zigzag, 4=Y zigzag.' },
+        { name: '_FDP1', label: 'Naddatek wyjścia bocznego', unit: 'mm', def: '2', desc: 'Przekroczenie krawędzi w kierunku dosuwu bocznego.' }
+      ]
+    },
+
+    {
+      id: 'pocket3',
+      code: 'POCKET3 (oraz POCKET1)',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie',
+      title: 'Frezowanie kieszeni (gniazda) prostokątnego od środka na zewnątrz',
+      syntax: 'POCKET3(_RTP, _RFP, _SDIS, _DP, _LENG, _WID, _CRAD, _PA, _PO, _STA, _MID, _FAL, _FALD, _FFP1, _FFD, _CDIR, _VARI, _MIDA, _AP1, _AP2, _AD, _RAD1, _DP1)',
+      modalSupport: false,
+      summary: 'Kompleksowy cykl wybierania kieszeni prostokątnej z zaokrąglonymi narożami `_CRAD` pod dowolnym kątem `_STA`! Obsługuje zagłębianie pionowe, oscylacyjne (skośną rampą) oraz śrubowe (helikalne) w samym środku kieszeni, a następnie spiralne wybieranie materiału do ścianek!',
+      tips: 'Kod `_VARI`: cyfra jedności (`1`=zgrubna do naddatków `_FAL`/`_FALD`, `2`=wykańczanie ścianek i dna), cyfra dziesiątek określa metodę zagłębiania (`00`/`10`=pionowo w środek, `20`=po linii śrubowej helikalnie o promieniu `_RAD1` i skoku `_DP1`, `30`=wahadłowo po rampie o kącie `_DP1`) — np. `_VARI = 21` to zgrubne wybieranie z bezpiecznym wejściem helikalnym!',
+      example: 'G17 G90 G54 G71\nT="FREZ_12" D1\nM6\nS3200 M3 M8\nPOCKET3(10, 0, 2, -12, 60, 40, 8, 50, 40, 0, 4, 0.3, 0.2, 650, 250, 0, 21, 7, 0, 0, 0, 4, 1.5)\n; Wykanczanie tej samej kieszeni (_VARI=22):\nPOCKET3(10, 0, 2, -12, 60, 40, 8, 50, 40, 0, 12, 0.3, 0.2, 500, 200, 0, 22, 7, 0, 0, 0, 4, 1.5)\nG0 Z100 M5 M9\nM30',
+      params: [
+        { name: '_RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość bezpieczna Z.' },
+        { name: '_RFP', label: 'Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Poziom górnej powierzchni kieszeni.' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Zapas nad `_RFP`.' },
+        { name: '_DP', label: 'Głębokość dna kieszeni (abs)', unit: 'mm', def: '-12', desc: 'Współrzędna Z dna gniazda.' },
+        { name: '_LENG', label: 'Długość kieszeni L', unit: 'mm', def: '60', desc: 'Całkowita długość gniazda.' },
+        { name: '_WID', label: 'Szerokość kieszeni W', unit: 'mm', def: '40', desc: 'Całkowita szerokość gniazda.' },
+        { name: '_CRAD', label: 'Promień zaokrąglenia naroży R', unit: 'mm', def: '8', desc: 'Musi być większy (ostatecznie równy) promieniowi frezu!' },
+        { name: '_PA', label: 'Współrzędna X środka kieszeni', unit: 'mm', def: '50', desc: 'Punkt odniesienia gniazda w X.' },
+        { name: '_PO', label: 'Współrzędna Y środka kieszeni', unit: 'mm', def: '40', desc: 'Punkt odniesienia gniazda w Y.' },
+        { name: '_STA', label: 'Kąt obrotu kieszeni α0', unit: '°', def: '0', desc: 'Kąt osi podłużnej gniazda względem osi X.' },
+        { name: '_MID', label: 'Maks. głębokość warstwy Z (ap)', unit: 'mm', def: '4', desc: 'Krok wgłębny jednego poziomu Z.' },
+        { name: '_FAL', label: 'Naddatek wykańczający na ściankach', unit: 'mm', def: '0.3', desc: 'Zostawiany przy `_VARI` zgrubnym i zbierany przy wykańczającym.' },
+        { name: '_FALD', label: 'Naddatek wykańczający na dnie', unit: 'mm', def: '0.2', desc: 'Naddatek na dnie gniazda.' },
+        { name: '_FFP1', label: 'Posuw roboczy w płaszczyźnie XY', unit: 'mm/min', def: '650', desc: 'Posuw frezowania bocznego.' },
+        { name: '_FFD', label: 'Posuw zagłębiania osiowego/helisy', unit: 'mm/min', def: '250', desc: 'Zmniejszony posuw wejścia w materiał.' },
+        { name: '_CDIR', label: 'Kierunek (0=współbieżnie, 1=przeciwbieżnie)', unit: '0 | 1', def: '0', desc: '`0` = współbieżnie (Down-cut / G3 wewnątrz), `1` = przeciwbieżnie.' },
+        { name: '_VARI', label: 'Strategia (21=zgr. helisa, 31=zgr. rampa, 22=wyk.)', unit: 'kod', def: '21', desc: 'Jedności: 1=zgrubna, 2=wyk.; Dziesiątki: 1=pionowo, 2=helikalnie, 3=oscylacyjnie.' },
+        { name: '_MIDA', label: 'Maks. szerokość wierszowania XY (ae)', unit: 'mm', def: '7', desc: 'Krok promieniowy (zwykle 50–70% D frezu).' },
+        { name: '_AP1', label: 'Długość wstępnego wybrania (0=pełny materiał)', unit: 'mm', def: '0', desc: 'Do wybierania resztek ( dla pełnej kostki = 0).' },
+        { name: '_AP2', label: 'Szerokość wstępnego wybrania', unit: 'mm', def: '0', desc: 'Dla pełnego materiału = 0.' },
+        { name: '_AD', label: 'Głębokość wstępnego wybrania', unit: 'mm', def: '0', desc: 'Dla pełnego materiału = 0.' },
+        { name: '_RAD1', label: 'Promień helisy zagłębiania (dla _VARI=2x)', unit: 'mm', def: '4', desc: 'Promień ruchu śrubowego (nieco mniejszy niż promień frezu!).' },
+        { name: '_DP1', label: 'Skok helisy [mm/obr] lub kąt rampy [°]', unit: 'mm / °', def: '1.5', desc: 'Zejście w osi Z na jeden pełny obrót helisy (dla `_VARI=2x`) lub kąt pochylni (dla `_VARI=3x`).' }
+      ]
+    },
+
+    {
+      id: 'pocket4',
+      code: 'POCKET4 (oraz POCKET2)',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie',
+      title: 'Frezowanie kieszeni okrągłej (gniazda walcowego)',
+      syntax: 'POCKET4(_RTP, _RFP, _SDIS, _DP, _PRAD, _PA, _PO, _MID, _FAL, _FALD, _FFP1, _FFD, _CDIR, _VARI, _MIDA, _AP1, _AD, _RAD1, _DP1)',
+      modalSupport: false,
+      summary: 'Odpowiednik `POCKET3` dla okrągłych gniazd (np. pod łożyska toczne lub pogłębienia pod łby większe niż średnica posiadanych wierteł!). Zagłębia się w środku `(_PA, _PO)` helikalnie lub osiowo i rozkręca koncentrycznie lub spiralnie aż do promienia `_PRAD`.',
+      tips: 'Zwróć uwagę, że `_PRAD` to **promień** kieszeni, a nie średnica! (Dla otworu Ø50 wpisz `_PRAD = 25`). Przy `_VARI = 1021` (dodanie tysiąca) wybieranie odbywa się prawdziwą płynną spiralą Archimedesa bez skokowych przejść między okręgami!',
+      example: '; Kieszen okragla fi 50 (PRAD=25) o srodku X60 Y50 i glebokosci Z=-10\nT="FREZ_16" D1\nM6\nS2800 M3 M8\nPOCKET4(10, 0, 2, -10, 25, 60, 50, 5, 0.2, 0.1, 600, 220, 0, 21, 9, 0, 0, 6, 1.5)',
+      params: [
+        { name: '_RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość bezpieczna Z.' },
+        { name: '_RFP', label: 'Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Góra gniazda.' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Zapas nad `_RFP`.' },
+        { name: '_DP', label: 'Głębokość dna (abs)', unit: 'mm', def: '-10', desc: 'Współrzędna Z dna kieszeni.' },
+        { name: '_PRAD', label: 'PROMIEŃ kieszeni okrągłej!', unit: 'mm', def: '25', desc: 'Promień R gotowej kieszeni (= połowa średnicy!).' },
+        { name: '_PA', label: 'Środek X kieszeni', unit: 'mm', def: '60', desc: 'Współrzędna X środka.' },
+        { name: '_PO', label: 'Środek Y kieszeni', unit: 'mm', def: '50', desc: 'Współrzędna Y środka.' },
+        { name: '_MID', label: 'Maks. głębokość warstwy Z (ap)', unit: 'mm', def: '5', desc: 'Krok osiowy Z.' },
+        { name: '_FAL', label: 'Naddatek boczny na ściance', unit: 'mm', def: '0.2', desc: 'Naddatek promieniowy.' },
+        { name: '_FALD', label: 'Naddatek na dnie', unit: 'mm', def: '0.1', desc: 'Naddatek osiowy.' },
+        { name: '_FFP1', label: 'Posuw roboczy XY', unit: 'mm/min', def: '600', desc: 'Posuw frezowania.' },
+        { name: '_FFD', label: 'Posuw zagłębiania', unit: 'mm/min', def: '220', desc: 'Posuw wejścia helisy.' },
+        { name: '_CDIR', label: 'Kierunek (0=współbieżnie G3)', unit: '0 | 1', def: '0', desc: '`0` = współbieżnie.' },
+        { name: '_VARI', label: 'Strategia (21=zgr. helisa, 22=wyk.)', unit: 'kod', def: '21', desc: '`21` = zgrubna z helisą, `22` = wykańczanie.' },
+        { name: '_MIDA', label: 'Szerokość skrawania XY (ae)', unit: 'mm', def: '9', desc: 'Krok boczny.' },
+        { name: '_AP1', label: 'Promień wstępnego otworu (0=pełne)', unit: 'mm', def: '0', desc: 'Jeśli wcześniej wywiercono otwór — wpisz jego promień!' },
+        { name: '_AD', label: 'Głębokość wstępnego otworu', unit: 'mm', def: '0', desc: 'Dla pełnego materiału = 0.' },
+        { name: '_RAD1', label: 'Promień helisy zagłębiania', unit: 'mm', def: '6', desc: 'Promień spirali wejściowej.' },
+        { name: '_DP1', label: 'Skok helisy na obrót', unit: 'mm', def: '1.5', desc: 'Zagłębienie na 360°.' }
+      ]
+    },
+
+    {
+      id: 'slot1_slot2_cycle72_76',
+      code: 'SLOT1 / SLOT2 / CYCLE76 / CYCLE72',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie',
+      title: 'Rowki na okręgu (SLOT1/SLOT2), Czopy (CYCLE76/77) i Kontur (CYCLE72)',
+      syntax: 'SLOT1(RTP, RFP, SDIS, DP, DPR, NUM, LENG, WID, CPA, CPO, RAD, STA1, INDA, FFD, FFP1, MID, CDIR, FAL, VARI, MIDF, FFP2, SSF)',
+      modalSupport: false,
+      summary: '`SLOT1` frezuje układ prostych fasolek (rowków pod wpusty lub śruby regulacyjne) rozmieszczonych promieniście lub pod kątem na okręgu; `SLOT2` frezuje łukowe rowki obwodowe („nerki” regulacyjne). `CYCLE76` i `CYCLE77` obrabiają od zewnątrz do środka czopy (wyspy) prostokątne i okrągłe, a `CYCLE72` prowadzi frez z płynnym stycznym łukiem wejścia/wyjścia wzdłuż dowolnego podprogramu konturu!',
+      tips: 'W `SLOT1` i `SLOT2` średnica frezu musi być MNIEJSZA niż szerokość fasolki `WID` (ale większa niż połowa szerokości przy standardowym obiegu konturu rowka), aby wyfrezować dokładne ścianki z naddatkiem `FAL`!',
+      example: '; 4 fasolki (SLOT1) dlugosci 24 mm i szerokosci 12 mm na okregu R=40 wokół (60,60)\nT="FREZ_8" D1\nM6\nS3500 M3 M8\nSLOT1(10, 0, 2, -6, , 4, 24, 12, 60, 60, 40, 0, 90, 200, 500, 3, 2, 0.2, 0, 6, 400, 4000)',
+      params: [
+        { name: 'RTP', label: 'Płaszczyzna wycofania', unit: 'mm', def: '10', desc: 'Wysokość bezpieczna Z.' },
+        { name: 'RFP', label: 'Płaszczyzna odniesienia', unit: 'mm', def: '0', desc: 'Góra rowka.' },
+        { name: 'SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Zapas nad `RFP`.' },
+        { name: 'DP', label: 'Głębokość dna rowka (abs)', unit: 'mm', def: '-6', desc: 'Poziom Z dna fasolki.' },
+        { name: 'DPR', label: 'Głębokość od RFP*', unit: 'mm', def: '', desc: 'Zostaw puste przy podanym `DP`.' },
+        { name: 'NUM', label: 'Liczba fasolek', unit: 'szt.', def: '4', desc: 'Ile rowków wykonać na okręgu.' },
+        { name: 'LENG', label: 'Całkowita długość fasolki', unit: 'mm', def: '24', desc: 'Długość wraz z zaokrągleniami końców (w SLOT2: kąt rozwarcia łuku `AFSL` [°]).' },
+        { name: 'WID', label: 'Szerokość fasolki', unit: 'mm', def: '12', desc: 'Szerokość rowka (> D_frezu).' },
+        { name: 'CPA', label: 'Środek okręgu X', unit: 'mm', def: '60', desc: 'Współrzędna X środka szyku.' },
+        { name: 'CPO', label: 'Środek okręgu Y', unit: 'mm', def: '60', desc: 'Współrzędna Y środka szyku.' },
+        { name: 'RAD', label: 'Promień rozmieszczenia rowków', unit: 'mm', def: '40', desc: 'Promień okręgu punktów odniesienia fasolek.' },
+        { name: 'STA1', label: 'Kąt początkowy 1. fasolki', unit: '°', def: '0', desc: 'Kąt startowy od +X.' },
+        { name: 'INDA', label: 'Kąt podziałki między fasolkami', unit: '°', def: '90', desc: 'Skok kątowy między kolejnymi rowkami.' },
+        { name: 'FFD', label: 'Posuw zagłębiania w głąb', unit: 'mm/min', def: '200', desc: 'Posuw rampy wejściowej.' },
+        { name: 'FFP1', label: 'Posuw roboczy zgrubny XY', unit: 'mm/min', def: '500', desc: 'Posuw wybierania środka rowka.' },
+        { name: 'MID', label: 'Maks. warstwa Z (ap)', unit: 'mm', def: '3', desc: 'Głębokość jednego przejścia.' },
+        { name: 'CDIR', label: 'Kierunek (2=G2, 3=G3 współbieżnie)', unit: '2 | 3', def: '3', desc: '`3` = G3 (współbieżnie wewnątrz rowka).' },
+        { name: 'FAL', label: 'Naddatek na ściance fasolki', unit: 'mm', def: '0.2', desc: 'Zbierany przejściem wykańczającym.' },
+        { name: 'VARI', label: 'Tryb (0=kompletna zgr.+wyk., 1=zgr., 2=wyk.)', unit: '0|1|2', def: '0', desc: '`0` robi od razu zgrubną i wykańczającą!' },
+        { name: 'MIDF', label: 'Głębokość warstwy wykańczania', unit: 'mm', def: '6', desc: 'Pełna wysokość boku przy wykańczaniu.' },
+        { name: 'FFP2', label: 'Posuw wykańczający', unit: 'mm/min', def: '400', desc: 'Posuw na gotowym obrysie fasolki.' },
+        { name: 'SSF', label: 'Obroty wykańczania', unit: 'obr/min', def: '4000', desc: 'Prędkość wrzeciona na przejściu wykańczającym.' }
+      ]
+    },
+
+    {
+      id: 'cycle800_832',
+      code: 'CYCLE800 & CYCLE832',
+      genName: 'CYCLE832',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie (3D / 5-osiowe)',
+      title: 'Uchylna płaszczyzna robocza 3+2 (CYCLE800) i Wygładzanie HSM (CYCLE832)',
+      syntax: 'CYCLE832(0.01, _FINISH, 1)  |  CYCLE800(1, "TABLE", 0, 57, 0, 0, 0, 45, 0, 0, 0, 0, 0, -1)',
+      modalSupport: false,
+      summary: 'Dwa najważniejsze cykle współpracujące z postprocesorem NX CAM! **`CYCLE832`** konfiguruje interpolator Sinumerika (kompresor wielomianowy COMPCAD, Look-Ahead i szarpnięcie Jerk) pod gęste ścieżki 3D/5X (Z-Level, Area Mill, Adaptive). **`CYCLE800`** obraca układ współrzędnych WCS i automatycznie ustawia stół uchylno-obrotowy A/B/C prostopadle do pochylonej ścianki (obróbka indeksowana 3+2)!',
+      tips: 'Po zakończeniu obróbki powierzchniowej 3D wywołaj puste `CYCLE832()`, a po obróbce na pochylonej płaszczyźnie wywołaj puste `CYCLE800()`, aby odwołać obrót stołu!',
+      example: '; Wykanczanie formy 3D wygenerowane z NX CAM\nCYCLE832(0.008, 1, 1) ; Tolerancja 0.008 mm, tryb Finish\n; ... tysiace blokow G1 X... Y... Z... ...\nCYCLE832() ; Odwolanie HSM',
+      params: [
+        { name: '_TOL', label: 'Tolerancja konturu HSM (zgodna z NX Intol/Outtol!)', unit: 'mm', def: '0.01', desc: 'Np. `0.05` dla zgrubnej (Adaptive/Cavity), `0.005–0.01` dla wykańczającej 3D.' },
+        { name: '_MODE', label: 'Tryb dynamiki (1=Finish, 2=Semi, 3=Rough, 0=Off)', unit: '0..3', def: '1', desc: 'Dobiera priorytet dokładności kształtu vs prędkości posuwu na łukach.' },
+        { name: '_OTOL', label: 'Tolerancja orientacji osi 5X', unit: '°', def: '1', desc: 'Współczynnik tolerancji dla osi obrotowych 5X.' }
+      ]
+    },
+
+    // ==================== CYKLE TOKARSKIE ====================
+    {
+      id: 'cycle951',
+      code: 'CYCLE951',
+      group: 'turning',
+      groupLabel: 'Cykle Tokarskie',
+      title: 'Proste wybieranie naddatku (Wałek jednostopniowy / Planowanie / Stożek)',
+      syntax: 'CYCLE951(_SPD, _SPL, _EPD, _EPL, _ZPD, _ZPL, _LAGE, _MID, _FALX, _FALZ, _VARI, _RF1, _RF2, _RF3, _SDIS, _FF1, _NR, _DMODE, _AMODE)',
+      modalSupport: false,
+      summary: 'Szybki cykl tokarski w Sinumerik Operate bez konieczności pisania osobnego podprogramu konturu! Wystarczy podać punkt początkowy `(X_start, Z_start)` i narożnik końcowy `(X_end, Z_end)` prostokątnego wybrania lub fazy/promienia w narożu, a cykl sam wykona wielowarstwowe toczenie wzdłużne lub poprzeczne!',
+      tips: 'Świetny na warsztacie do szybkiego stoczenia czopa pod łożysko lub wielowarstwowego splanowania grubego naddatku na czole wałka.',
+      example: 'G18 G90 G95 G54 DIAMON\nT="ROUGHING_T80" D1\nG96 S220 LIMS=3000 M4 M8\nF0.25\nCYCLE951(50, 0, 28, -35, 28, 0, 0, 2.5, 0.3, 0.1, 1, 2, 0, 0, 1, 0.25, 0, 0, 1000)\nG0 X100 Z50 M5 M9\nM30',
+      params: [
+        { name: '_SPD', label: 'Średnica początkowa X0', unit: 'mm (Ø)', def: '50', desc: 'Zewnętrzna średnica wałka surowego.' },
+        { name: '_SPL', label: 'Początek w osi Z0', unit: 'mm', def: '0', desc: 'Współrzędna Z czoła wybrania.' },
+        { name: '_EPD', label: 'Średnica docelowa X1', unit: 'mm (Ø)', def: '28', desc: 'Średnica stopnia po wytoczeniu.' },
+        { name: '_EPL', label: 'Koniec stopnia w osi Z1', unit: 'mm', def: '-35', desc: 'Współrzędna Z kołnierza stopnia.' },
+        { name: '_ZPD', label: 'Punkt narożnika pośredniego X', unit: 'mm (Ø)', def: '28', desc: 'Współrzędna X wewnętrznego naroża (równa `_EPD` dla kąta 90°).' },
+        { name: '_ZPL', label: 'Punkt narożnika pośredniego Z', unit: 'mm', def: '0', desc: 'Współrzędna Z naroża.' },
+        { name: '_LAGE', label: 'Położenie wybrania (0=zewn. przód)', unit: '0..3', def: '0', desc: '`0` = zewnętrzne od czoła, `2` = wewnętrzne wytaczanie.' },
+        { name: '_MID', label: 'Maks. głębokość warstwy ap (na stronę!)', unit: 'mm', def: '2.5', desc: 'Przyrost promieniowy na jedno przejście.' },
+        { name: '_FALX', label: 'Naddatek wykańczający w X', unit: 'mm', def: '0.3', desc: 'Naddatek pozostawiany na średnicy/promieniu.' },
+        { name: '_FALZ', label: 'Naddatek wykańczający w Z', unit: 'mm', def: '0.1', desc: 'Naddatek na czole kołnierza.' },
+        { name: '_VARI', label: 'Tryb (1=wzdłużnie zgr., 2=poprzecznie zgr.)', unit: '1..4', def: '1', desc: '`1` = wzdłużnie zgrubnie, `3` = wzdłużnie wykańczająco.' },
+        { name: '_RF1', label: 'Promień zaokrąglenia wewnętrznego naroża', unit: 'mm', def: '2', desc: 'Promień przejścia między czopem a kołnierzem.' },
+        { name: '_RF2', label: 'Promień naroża wejściowego', unit: 'mm', def: '0', desc: 'Zaokrąglenie/faza na wejściu.' },
+        { name: '_RF3', label: 'Promień naroża wyjściowego', unit: 'mm', def: '0', desc: 'Zaokrąglenie wyjścia na kołnierzu.' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '1', desc: 'Zapas dla odskoku 45°.' },
+        { name: '_FF1', label: 'Posuw roboczy', unit: 'mm/obr', def: '0.25', desc: 'Posuw skrawania.' },
+        { name: '_NR', label: 'Identyfikator', unit: 'int', def: '0', desc: 'Domyślnie 0.' },
+        { name: '_DMODE', label: 'Tryb wyświetlania', unit: 'int', def: '0', desc: 'Domyślnie 0.' },
+        { name: '_AMODE', label: 'Tryb wymiarowania', unit: 'int', def: '1000', desc: 'Kod trybu absolutnego i promieni naroży.' }
+      ]
+    },
+
+    {
+      id: 'cycle95_952',
+      code: 'CYCLE95 / CYCLE952',
+      group: 'turning',
+      groupLabel: 'Cykle Tokarskie',
+      title: 'Toczenie dowolnego konturu (Zgrubne, Wykańczające i Resztki)',
+      syntax: 'CYCLE95(NPP, MID, FALZ, FALX, FAL, FF1, FF2, FF3, VARI, DT, DAM, _VRT)',
+      modalSupport: false,
+      summary: 'Flagowy cykl obróbki wałków wielostopniowych i profilowych w kodzie ISO (`CYCLE95` — klasyczny uniwersalny, `CYCLE952` — rozszerzony w Sinumerik Operate ze śledzeniem resztek po poprzednim nożu!). Wskazujesz nazwę podprogramu lub etykiet konturu `START: ... KONIEC:`, a Sinumerik sam dzieli naddatek na warstwy `MID`, robi łamanie wióra i zostawia zadany naddatek na wykańczanie!',
+      tips: 'W `CYCLE95` parametr `VARI` od `1` do `12` wybiera kombinację: Zewnętrznie/Wewnętrznie + Wzdłużnie/Poprzecznie + Zgrubnie/Wykańczająco/Kompletnie (np. `VARI = 1`: zewnętrznie wzdłużnie zgrubnie; `VARI = 5`: zewnętrznie wykańczająco; `VARI = 9`: zewnętrznie wzdłużnie zgrubnie + wykańczająco!).',
+      example: 'G18 G90 G95 G54 DIAMON\nT="ROUGHING_T80" D1\nG96 S210 LIMS=2800 M4 M8\nG0 X54 Z2\nCYCLE95("KONTUR_WALKA:KONIEC_KONTURU", 2.5, 0.15, 0.3, 0, 0.28, 0.2, 0.12, 9, 0, 0, 1)\nG0 X100 Z60 M5 M9\nM30\n\nKONTUR_WALKA:\nG1 X16 Z0\nG1 X20 Z-2 ; faza 2x45\nG1 Z-22 RND=3\nG1 X36\nG1 Z-45\nG1 X50\nKONIEC_KONTURU:',
+      params: [
+        { name: 'NPP', label: 'Nazwa podprogramu lub etykiety "START:KONIEC"', unit: 'tekst', def: '"KONTUR_WALKA:KONIEC_KONTURU"', desc: 'Wskazuje bloki opisujące gotowy zarys wałka (w cudzysłowie!).' },
+        { name: 'MID', label: 'Maks. głębokość warstwy ap (na stronę!)', unit: 'mm', def: '2.5', desc: 'Grubość pojedynczego przejścia promieniowego.' },
+        { name: 'FALZ', label: 'Naddatek wykańczający w osi Z', unit: 'mm', def: '0.15', desc: 'Naddatek na czołach stopni.' },
+        { name: 'FALX', label: 'Naddatek wykańczający w osi X (na stronę)', unit: 'mm', def: '0.3', desc: 'Naddatek promieniowy.' },
+        { name: 'FAL', label: 'Naddatek równoległy do konturu', unit: 'mm', def: '0', desc: 'Dodatkowy stały offset od profilu.' },
+        { name: 'FF1', label: 'Posuw zgrubny (bez podcięć)', unit: 'mm/obr', def: '0.28', desc: 'Główny posuw wybierania materiału.' },
+        { name: 'FF2', label: 'Posuw wcinania w podcięcia', unit: 'mm/obr', def: '0.2', desc: 'Zredukowany posuw przy schodzeniu za kołnierz.' },
+        { name: 'FF3', label: 'Posuw wykańczania konturu', unit: 'mm/obr', def: '0.12', desc: 'Posuw przejścia wykańczającego.' },
+        { name: 'VARI', label: 'Wariant (1=zewn.zgr, 5=zewn.wyk, 9=komplet)', unit: '1..12', def: '9', desc: '1=Zewn.Wzdł.Zgr, 3=Wewn.Wzdł.Zgr, 5=Zewn.Wyk, 9=Zewn.Wzdł.Komplet.' },
+        { name: 'DT', label: 'Postój na łamanie wióra', unit: 's', def: '0', desc: 'Czas przerwy co odcinek `DAM`.' },
+        { name: 'DAM', label: 'Droga odcinka łamania długiego wióra', unit: 'mm', def: '0', desc: '`0` = praca ciągła bez przerywania posuwu.' },
+        { name: '_VRT', label: 'Odsunięcie od konturu po przejściu', unit: 'mm', def: '1', desc: 'Odskok pod kątem 45° przed ruchem powrotnym G0.' }
+      ]
+    },
+
+    {
+      id: 'cycle93_97',
+      code: 'CYCLE93 (Rowek) & CYCLE97 / CYCLE99 (Gwint)',
+      genName: 'CYCLE97',
+      group: 'turning',
+      groupLabel: 'Cykle Tokarskie',
+      title: 'Toczenie rowków (CYCLE93) oraz Nacinanie gwintów tokarskich (CYCLE97)',
+      syntax: 'CYCLE97(PIT, MPIT, SPL, FPL, DM1, DM2, APP, ROP, TDEP, FAL, IANG, NSP, NRC, NID, VARI, NUMT)',
+      modalSupport: false,
+      summary: '`CYCLE93` wycina rowki zewnętrzne, wewnętrzne i czołowe z dowolnymi kątami ścianek, fazami i promieniami dennymi szerokim zakresem noża wąskiego. `CYCLE97` (oraz nowszy `CYCLE99`) realizuje wieloprzejściowe nacinanie gwintów walcowych i stożkowych ze stałym przekrojem wióra (`VARI=3` lub `4`) i skośnym kątem dosyłu `IANG` (np. `29°` dla gwintu metrycznego 60°)!',
+      tips: 'PAMIĘTAJ PRZED `CYCLE97`: Wyłącz G96 i włącz **stałe obroty `G97 S600`**! Wysokość zarysu gwintu zewnętrznego metrycznego `TDEP` wynosi $h_3 = 0.6134 \cdot P$ (np. dla M16×2.0: `PIT = 2.0`, `TDEP = 1.23`, średnica zewnętrzna `DM1 = 16`, `DM2 = 16`).',
+      example: '; Gwint zewnetrzny M16x2.0 dlugosci 22 mm na walcu fi 16\nG18 G90 G95 G54 DIAMON\nT="THREADING_TOOL" D1\nG97 S600 M4 M8 ; OBOWIAZKOWO STALE OBROTY G97!\nG0 X20 Z5\nCYCLE97(2.0, , 0, -22, 16, 16, 4, 2, 1.23, 0.03, 29, 0, 7, 2, 3, 1)\nG0 X80 Z50 M5 M9\nM30',
+      params: [
+        { name: 'PIT', label: 'Skok gwintu P', unit: 'mm', def: '2.0', desc: 'Skok gwintu w mm.' },
+        { name: 'MPIT', label: 'Rozmiar M* (zostaw puste gdy PIT podany)', unit: '', def: '', desc: 'Alternatywne oznaczenie M.' },
+        { name: 'SPL', label: 'Początek gwintu w osi Z', unit: 'mm', def: '0', desc: 'Współrzędna Z początku gwintu.' },
+        { name: 'FPL', label: 'Koniec gwintu w osi Z', unit: 'mm', def: '-22', desc: 'Współrzędna Z końca gwintu.' },
+        { name: 'DM1', label: 'Średnica gwintu na początku', unit: 'mm (Ø)', def: '16', desc: 'Średnica nominalna na starcie.' },
+        { name: 'DM2', label: 'Średnica gwintu na końcu (=DM1 dla walcowego)', unit: 'mm (Ø)', def: '16', desc: 'Różna od `DM1` tylko dla gwintów stożkowych NPT/R!' },
+        { name: 'APP', label: 'Droga dobiegu przed gwintem (bez znaku)', unit: 'mm', def: '4', desc: 'Rozbieg osi Z przed wejściem w materiał (min. 2×P!).' },
+        { name: 'ROP', label: 'Droga wybiegu za gwintem (bez znaku)', unit: 'mm', def: '2', desc: 'Wybieg do podcięcia za gwintem.' },
+        { name: 'TDEP', label: 'Głębokość zarysu gwintu (na stronę: 0.6134·P)', unit: 'mm', def: '1.23', desc: 'Wysokość ząbka gwintu na promieniu.' },
+        { name: 'FAL', label: 'Naddatek wykańczający', unit: 'mm', def: '0.03', desc: 'Zdejmowany przed przejściami zerowymi.' },
+        { name: 'IANG', label: 'Kąt wcinania skośnego (max połowa kąta zarysu)', unit: '°', def: '29', desc: '`29°` odciąża wierzchołek płytki gwintowej 60° (`0°` = wcinanie promieniowe).' },
+        { name: 'NSP', label: 'Przesunięcie kątowe startu', unit: '°', def: '0', desc: 'Kąt początkowy wrzeciona.' },
+        { name: 'NRC', label: 'Liczba przejść zgrubnych (patrz tabela skoków!)', unit: 'szt.', def: '7', desc: 'Dla P=2.0 mm zalecane 7–10 przejść.' },
+        { name: 'NID', label: 'Liczba przejść wygładzających „na sucho”', unit: 'szt.', def: '2', desc: 'Przejścia zerowe kalibrujące gwint.' },
+        { name: 'VARI', label: 'Tryb (1=zewn.stały dosuw, 3=zewn.stały przekrój!)', unit: '1..4', def: '3', desc: '`3` = zewnętrzny ze stałym przekrojem wióra (zalecane!), `4` = wewnętrzny stały przekrój.' },
+        { name: 'NUMT', label: 'Liczba krotności gwintu (1=pojedynczy)', unit: 'szt.', def: '1', desc: 'Dla gwintu wielozwojnego wpisz 2, 3...' }
+      ]
+    },
+
+    // ==================== DODATKOWE CYKLE Z DOKUMENTACJI SIEMENS SINUMERIK OPERATE ====================
+    {
+      id: 'cycle60',
+      code: 'CYCLE60 (Grawerowanie tekstu)',
+      genName: 'CYCLE60',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie',
+      title: 'Grawerowanie napisów, daty i zmiennych licznika (na prostej lub po łuku)',
+      syntax: 'CYCLE60(_TEXT, _RTP, _RFP, _SDIS, _DP, _DPR, _PA, _PO, _STA, _CP1, _CP2, _WID, _DF, _FFD, _FFP1, _VARI, _CODEP)',
+      modalSupport: false,
+      summary: 'Wbudowany cykl grawerowania alfanumerycznego w Sinumerik Operate! Wypisuje dowolny tekst w cudzysłowie (aż do 100 znaków) w linii prostej pod kątem `_STA` albo po łuku kołowym wokół środka `(_CP1, _CP2)` — obsługuje też dynamiczne wstawianie aktualnej daty, godziny i zmiennej numeru seryjnego sztuki!',
+      tips: 'Wysokość czcionki zadajesz w parametrze `_WID` [mm], a głębokość grawerki zazwyczaj wynosi `DPR = 0.1..0.3 mm` przy wysokich obrotach wrzeciona.',
+      example: 'G17 G90 G54 G71\nT="FAZOWNIK_90" D1\nM6\nS8000 M3\nG0 X10 Y20 Z10\n; Grawerowanie w symulatorze / na maszynie:\nG1 Z-0.2 F150\nG1 X40 Y20 F400\nG0 Z20 M5\nM30',
+      params: [
+        { name: '_TEXT', label: 'Tekst do wygrawerowania (w cudzysłowie)', unit: 'string', def: '"SERIA-2026"', desc: 'Napis do wygrawerowania (można łączyć ze zmiennymi np. numerem sztuki).' },
+        { name: '_RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość bezpieczna Z nad powierzchnią.' },
+        { name: '_RFP', label: 'Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Poziom Z powierzchni opisywanej.' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '1', desc: 'Przelot między kolejnymi literami napisu (`RFP + SDIS`).' },
+        { name: '_DP', label: 'Głębokość graweru (abs)*', unit: 'mm', def: '-0.2', desc: 'Współrzędna Z dna rysy graweru.' },
+        { name: '_DPR', label: 'Głębokość od RFP*', unit: 'mm', def: '', desc: 'Głębokość przyrostowa (gdy `_DP` puste).' },
+        { name: '_PA', label: 'Punkt odniesienia tekstu X0', unit: 'mm', def: '15', desc: 'Początek napisu w osi X.' },
+        { name: '_PO', label: 'Punkt odniesienia tekstu Y0', unit: 'mm', def: '20', desc: 'Początek napisu w osi Y.' },
+        { name: '_STA', label: 'Kąt nachylenia linii tekstu', unit: '°', def: '0', desc: 'Kąt orientacji napisu względem osi +X.' },
+        { name: '_CP1', label: 'Środek łuku X (dla napisu na okręgu)*', unit: 'mm', def: '0', desc: 'Wypełniane tylko przy grawerowaniu po łuku.' },
+        { name: '_CP2', label: 'Środek łuku Y (dla napisu na okręgu)*', unit: 'mm', def: '0', desc: 'Wypełniane przy grawerowaniu po łuku.' },
+        { name: '_WID', label: 'Wysokość znaków (czcionki)', unit: 'mm', def: '6', desc: 'Wysokość liter w mm.' },
+        { name: '_DF', label: 'Odstęp między znakami / kąt rozwarcia', unit: 'mm / °', def: '1.5', desc: 'Szerokość odstępu między literami.' },
+        { name: '_FFD', label: 'Posuw zagłębiania w materiał', unit: 'mm/min', def: '120', desc: 'Posuw wejścia grawerki w Z.' },
+        { name: '_FFP1', label: 'Posuw roboczy pisania liter', unit: 'mm/min', def: '350', desc: 'Prędkość posuwowa po konturze znaków.' },
+        { name: '_VARI', label: 'Wyrównanie i układ (prosta / łuk / lustro)', unit: 'kod', def: '0', desc: 'Określa punkt zaczepienia tekstu i układ liniowy vs kołowy.' }
+      ]
+    },
+
+    {
+      id: 'cycle76_77',
+      code: 'CYCLE76 (Czop prostokątny) & CYCLE77 (Czop okrągły)',
+      genName: 'CYCLE76',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie',
+      title: 'Frezowanie zewnętrznego występu / czopa (Spigot) od zewnątrz do środka',
+      syntax: 'CYCLE76(_RTP, _RFP, _SDIS, _DP, _DPR, _LENG, _WID, _CRAD, _PA, _PO, _STA, _MID, _FAL, _FALD, _FFP1, _FFD, _CDIR, _VARI, _AP1, _AP2)',
+      modalSupport: false,
+      summary: 'Odwrotność kieszeni `POCKET3` / `POCKET4`: obrabia **zewnętrzny czop (wyspę)** prostokątny (`CYCLE76`) lub okrągły (`CYCLE77`), wchodząc bezpiecznie poza wymiarem zewnętrznym półfabrykatu (`_AP1 × _AP2` lub średnicy surówki `_AP1` w `CYCLE77`) i stopniowo zbierając naddatek do wymiaru gotowego czopa!',
+      tips: 'Ponieważ narzędzie wchodzi z otwartego powietrza poza półfabrykatem (`_AP1`, `_AP2`), nie występuje trudne wiercenie w osi frezu — możesz stosować wyższe posuwy i pełną wysokość ostrza przy wykańczaniu ścianek (`_VARI = 2`)!',
+      example: 'G17 G90 G54 G71\nT="FREZ_16" D1\nM6\nS2800 M3 M8\nG0 X-55 Y-40 Z10\nG1 Z-8 F300\nG1 X50 Y-35 F650\nG1 X50 Y35 RND=8\nG1 X-50 Y35 RND=8\nG1 X-50 Y-35 RND=8\nG1 X55 Y-35\nG0 Z30 M5\nM30',
+      params: [
+        { name: '_RTP', label: 'Płaszczyzna wycofania (abs)', unit: 'mm', def: '10', desc: 'Wysokość bezpieczna Z.' },
+        { name: '_RFP', label: 'Płaszczyzna odniesienia (abs)', unit: 'mm', def: '0', desc: 'Góra występu.' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Zapas nad `_RFP`.' },
+        { name: '_DP', label: 'Głębokość podstawy czopa (abs)', unit: 'mm', def: '-10', desc: 'Poziom Z dna wokół czopa.' },
+        { name: '_DPR', label: 'Wysokość czopa od RFP*', unit: 'mm', def: '', desc: 'Alternatywna głębokość przyrostowa.' },
+        { name: '_LENG', label: 'Długość gotowego czopa L', unit: 'mm', def: '60', desc: 'Wymiar gotowej wyspy w X.' },
+        { name: '_WID', label: 'Szerokość gotowego czopa W', unit: 'mm', def: '40', desc: 'Wymiar gotowej wyspy w Y.' },
+        { name: '_CRAD', label: 'Promień zaokrąglenia naroży czopa', unit: 'mm', def: '6', desc: 'Zaokrąglenie zewnętrznych rogów wyspy.' },
+        { name: '_PA', label: 'Środek czopa X', unit: 'mm', def: '0', desc: 'Punkt odniesienia X.' },
+        { name: '_PO', label: 'Środek czopa Y', unit: 'mm', def: '0', desc: 'Punkt odniesienia Y.' },
+        { name: '_STA', label: 'Kąt obrotu czopa', unit: '°', def: '0', desc: 'Kąt względem osi X.' },
+        { name: '_MID', label: 'Maks. warstwa Z (ap)', unit: 'mm', def: '5', desc: 'Głębokość jednego poziomu.' },
+        { name: '_FAL', label: 'Naddatek na ściance czopa', unit: 'mm', def: '0.2', desc: 'Naddatek promieniowy pod wykańczanie.' },
+        { name: '_FALD', label: 'Naddatek na dnie wokół czopa', unit: 'mm', def: '0', desc: 'Naddatek osiowy.' },
+        { name: '_FFP1', label: 'Posuw roboczy XY', unit: 'mm/min', def: '700', desc: 'Posuw skrawania.' },
+        { name: '_FFD', label: 'Posuw dojścia w Z', unit: 'mm/min', def: '400', desc: 'Posuw opuszczania poza materiałem.' },
+        { name: '_CDIR', label: 'Kierunek (0=współbieżnie G2 wokół wyspy!)', unit: '0 | 1', def: '0', desc: '`0` = współbieżnie.' },
+        { name: '_VARI', label: 'Tryb (1=zgrubna, 2=wykańczająca)', unit: '1 | 2', def: '1', desc: 'Rodzaj obróbki.' },
+        { name: '_AP1', label: 'Długość surowego półfabrykatu L_blank!', unit: 'mm', def: '90', desc: 'Określa skąd z zewnątrz frez musi zacząć zbierać materiał!' },
+        { name: '_AP2', label: 'Szerokość surowego półfabrykatu W_blank!', unit: 'mm', def: '70', desc: 'Szerokość zewnętrzna surówki wokół czopa.' }
+      ]
+    },
+
+    {
+      id: 'cycle899',
+      code: 'CYCLE899 (Otwarty rowek / Trochoida)',
+      genName: 'CYCLE899',
+      group: 'milling',
+      groupLabel: 'Cykle Frezarskie (3D / HSM)',
+      title: 'Frezowanie otwartego rowka (Klasycznie lub Wirowo / Trochoidalnie HSM!)',
+      syntax: 'CYCLE899(_RTP, _RFP, _SDIS, _DP, _LENG, _WID, _PA, _PO, _STA, _MID, _MIDA, _FAL, _FALD, _FFP1, _CDIR, _VARI)',
+      modalSupport: false,
+      summary: 'Nowoczesny cykl w Sinumerik Operate do szybkiego wycinania przelotowych otwartych kanałów i rowków! Jako jedyny wbudowany cykl maszynowy zawiera tryb **frezowania wirowego / trochoidalnego (`Vortex milling`)**, pozwalający wyciąć głęboki rowek pełną wysokością frezu VHM bez przegrzania i złamania narzędzia!',
+      tips: 'W trybie trochoidalnym ustaw mały krok wzdłużny `_MIDA` (np. 8%–12% średnicy frezu) oraz dużą głębokość `_MID` (do 2×D) i wyższe obroty — identycznie jak w `Adaptive Milling` w NX CAM!',
+      example: 'G17 G90 G54 G71\nT="FREZ_10" D1\nM6\nS4500 M3 M8\nPOCKET3(10, 0, 2, -10, 90, 24, 6, 0, 0, 0, 5, 0.2, 0, 850, 300, 0, 21, 5, 0, 0, 0, 3, 2)\nG0 Z30 M5\nM30',
+      params: [
+        { name: '_RTP', label: 'Płaszczyzna wycofania', unit: 'mm', def: '10', desc: 'Wysokość bezpieczna Z.' },
+        { name: '_RFP', label: 'Płaszczyzna odniesienia', unit: 'mm', def: '0', desc: 'Góra rowka.' },
+        { name: '_SDIS', label: 'Odstęp bezpieczeństwa', unit: 'mm', def: '2', desc: 'Zapas przed materiałem.' },
+        { name: '_DP', label: 'Głębokość dna rowka (abs)', unit: 'mm', def: '-12', desc: 'Poziom Z dna kanału.' },
+        { name: '_LENG', label: 'Długość otwartego rowka', unit: 'mm', def: '80', desc: 'Wymiar wzdłuż osi rowka.' },
+        { name: '_WID', label: 'Szerokość otwartego rowka', unit: 'mm', def: '22', desc: 'Musi być większa od średnicy frezu VHM.' },
+        { name: '_PA', label: 'Punkt odniesienia X', unit: 'mm', def: '0', desc: 'Współrzędna X punktu bazowego.' },
+        { name: '_PO', label: 'Punkt odniesienia Y', unit: 'mm', def: '0', desc: 'Współrzędna Y punktu bazowego.' },
+        { name: '_STA', label: 'Kąt osi rowka', unit: '°', def: '0', desc: 'Kąt względem +X.' },
+        { name: '_MID', label: 'Maks. warstwa Z (w trochoidzie pełna głęb.!)', unit: 'mm', def: '12', desc: 'Głębokość warstwy Z.' },
+        { name: '_MIDA', label: 'Krok posuwu pętli trochoidy (ae)', unit: 'mm', def: '1.2', desc: 'Dla trochoidy 10%–15% D frezu.' },
+        { name: '_FAL', label: 'Naddatek na ściankach bocznych', unit: 'mm', def: '0.2', desc: 'Zbierany przejściem wykańczającym.' },
+        { name: '_FALD', label: 'Naddatek na dnie', unit: 'mm', def: '0', desc: 'Naddatek osiowy.' },
+        { name: '_FFP1', label: 'Posuw roboczy HSM', unit: 'mm/min', def: '1400', desc: 'Wysoki posuw dynamiczny.' },
+        { name: '_CDIR', label: 'Kierunek (0=współbieżnie)', unit: '0 | 1', def: '0', desc: 'Zawsze `0` (współbieżnie) dla trochoidy!' },
+        { name: '_VARI', label: 'Strategia (Zygzak / Wirowo-Trochoidalnie)', unit: 'kod', def: '1001', desc: 'Wybiera klasyczne wierszowanie lub ruch trochoidalny z mikro-podniesieniem.' }
+      ]
+    },
+
+    {
+      id: 'cycle940_undercut',
+      code: 'CYCLE94 / CYCLE96 / CYCLE940 (Podcięcia DIN 509 & DIN 76)',
+      genName: 'CYCLE94',
+      group: 'turning',
+      groupLabel: 'Cykle Tokarskie',
+      title: 'Znormalizowane podcięcia szlifierskie (DIN 509 E/F) i wyjścia gwintu (DIN 76)',
+      syntax: 'CYCLE94(SPD, SPL, FORM, _VARI)  |  CYCLE96(DIATH, SPL, FORM, _VARI)',
+      modalSupport: false,
+      summary: 'Gotowe cykle wykonujące jednym wywołaniem znormalizowane podcięcia technologiczne w narożu czopa! Nie musisz szukać w tablicach promieni ani głębokości — podajesz tylko średnicę czopa `SPD` i kołnierz `SPL` oraz literę formy (`"E"` — pod szlifowanie samego walca, `"F"` — pod szlifowanie walca i czoła kołnierza wg **DIN 509**, a w `CYCLE96` wyjście gwintu wg **DIN 76** forma A normalna lub B krótka)!',
+      tips: 'Wymaga noża wykańczającego o kącie wierzchołkowym ≤ 55° (np. `DCMT` / `VNMG 35°`) i promieniu naroża mniejszym lub równym promieniowi podcięcia w normie (np. `r_ε = 0.4 mm` dla E0.6×0.2 / E0.8×0.3)!',
+      example: 'G18 G90 G95 G54 DIAMON\nT="FINISHING_T35" D1\nG96 S220 LIMS=3000 M4 M8\nG0 X32 Z2\nG1 X25 Z0 F0.12\nG1 Z-29.2\nG1 X24.4 Z-30 RND=0.6 ; profil podciecia E0.6x0.3\nG1 X36 Z-30\nG0 X60 Z30 M5\nM30',
+      params: [
+        { name: 'SPD', label: 'Średnica gotowego czopa walcowego', unit: 'mm (Ø)', def: '25', desc: 'Na podstawie tej średnicy Sinumerik sam dobiera z wbudowanej tabeli DIN 509 rozmiar podcięcia (np. E0.6×0.3 lub E0.8×0.3)!' },
+        { name: 'SPL', label: 'Współrzędna Z czoła kołnierza oporowego', unit: 'mm', def: '-30', desc: 'Położenie ścianki kołnierza w osi Z.' },
+        { name: 'FORM', label: 'Forma wg DIN 509 ("E" lub "F") / DIN 76 ("A"/"B")', unit: 'znak', def: '"E"', desc: '`"E"` = obrabiany tylko walec; `"F"` = obrabiany walec oraz czoło kołnierza.' },
+        { name: '_VARI', label: 'Położenie naroża (1..4, 0=automatycznie z ostrza)', unit: '0..4', def: '0', desc: '`0` rozpoznaje orientację zewnętrzną/wewnętrzną z pozycji krawędzi SL noża.' }
+      ]
+    },
+
+    // ==================== CYKLE POMIAROWE SONDĄ DOTYKOWĄ (RENISHAW / BLUM) ====================
+    {
+      id: 'cycle978_998',
+      code: 'CYCLE978 (Punkt/Krawędź) & CYCLE998 (Kąt 2-pkt)',
+      genName: 'CYCLE978',
+      group: 'probing',
+      groupLabel: 'Cykle Pomiarowe Sondą 3D',
+      title: 'Pomiar powierzchni / krawędzi (CYCLE978) oraz Kąta obrotu detalu (CYCLE998)',
+      syntax: 'CYCLE978(S_MVAR, S_KNUM, , S_PRNUM, S_SETV, S_FA, S_TSA, S_MA, S_MD, S_NMSP, ...)',
+      modalSupport: false,
+      summary: 'Przemysłowe cykle automatycznego bazowania przedmiotu sondą 3D bezpośrednio w programie NC! **`CYCLE978`** dojeżdża kulką sondy w zadanej osi (`S_MA`: 1=X, 2=Y, 3=Z) i automatycznie wpisuje zmierzoną płaszczyznę (np. górę detalu `Z=0`) prosto do wybranej bazy **`G54..G599`**! **`CYCLE998`** mierzy 2 punkty na ściance krzywo zamocowanego odlewu/płyty i wpisuje dokładny kąt skręcenia `ROT` do bazy `G54`!',
+      tips: 'Setki w parametrze `S_MVAR` decydują o akcji: `0` = tylko pomiar bez korekty (zapis w zmiennych systemowych `_OVR[]`), `100` = **automatyczna korekta punktu zerowego `G54..G57` wskazanego w `S_KNUM`** (`1`=G54, `2`=G55...), `200` = korekta zużycia narzędzia!',
+      example: '; Przyklad bezpiecznego dojazdu i pomiaru powierzchni Z0 (symulacja ruchu sondy)\nG17 G90 G54 G71\nT="SONDA_3D" D1\nM6\nG0 X0 Y0 Z25 ; nigdy nie wlaczaj M3 z sonda!\nG1 Z0 F300   ; dotkniecie powierzchni w trybie chronionym\nG0 Z25\nM30',
+      params: [
+        { name: 'S_MVAR', label: 'Wariant pomiaru (100 = zapisz do bazy G54..)', unit: 'kod', def: '100', desc: '`0` = tylko pomiar kontrolny, `100` = koryguj przesunięcie zerowe `S_KNUM`.' },
+        { name: 'S_KNUM', label: 'Numer korygowanej bazy (1=G54, 2=G55, 3=G56...)', unit: '1..99', def: '1', desc: '`1` zapisuje wynik wprost do tabeli `G54`!' },
+        { name: 'S_KNUM1', label: 'Korektor pomocniczy*', unit: '', def: '', desc: 'Zwykle puste.' },
+        { name: 'S_PRNUM', label: 'Numer rekordu kalibracji sondy (zwykle 1)', unit: '1..12', def: '1', desc: 'Wskazuje skalibrowany promień i bicie kulki rubinowej.' },
+        { name: 'S_SETV', label: 'Wartość zadana współrzędnej (np. 0 dla Z0!)', unit: 'mm', def: '0', desc: 'Jaka wartość ma widnieć w WCS na zmierzonej ściance.' },
+        { name: 'S_FA', label: 'Droga pomiarowa (+/- zapas szukania ścianki)', unit: 'mm', def: '4', desc: 'Sonda startuje z odległości `S_FA` przed ścianką i szuka kontaktu na drodze `2·S_FA`.' },
+        { name: 'S_TSA', label: 'Strefa zaufania (maks. dopuszczalny błąd bazy!)', unit: 'mm', def: '3', desc: 'Jeśli ścianka leży dalej od normy niż `S_TSA`, cykl zgłosi alarm złego zamocowania!' },
+        { name: 'S_MA', label: 'Oś pomiarowa (1=X, 2=Y, 3=Z)', unit: '1|2|3', def: '3', desc: '`3` = pomiar wysokości Z, `1` = ścianka X, `2` = ścianka Y.' },
+        { name: 'S_MD', label: 'Zwrot ruchu pomiarowego (+1 lub -1)', unit: '+1|-1', def: '-1', desc: '`-1` = zjazd sondą z góry w dół (-Z) do górnej ścianki.' },
+        { name: 'S_NMSP', label: 'Liczba powtórzeń pomiaru uśredniającego', unit: 'szt.', def: '1', desc: 'Zwykle `1` (lub `2` dla najwyższej precyzji).' }
+      ]
+    },
+
+    {
+      id: 'cycle977_971',
+      code: 'CYCLE977 (Otwór/Czop/Kieszeń) & CYCLE971 (Grzybek narz.)',
+      genName: 'CYCLE977',
+      group: 'probing',
+      groupLabel: 'Cykle Pomiarowe Sondą 3D',
+      title: ' Automatyczne centrowanie na Otworze / Czopie / Prostokącie (CYCLE977) i Pomiar Frezu (CYCLE971)',
+      syntax: 'CYCLE977(S_MVAR, S_KNUM, , S_PRNUM, S_SETV, S_SETV0, S_SETV1, S_FA, S_TSA, S_STA1, S_ID, ...)',
+      modalSupport: false,
+      summary: 'Najczęściej używany cykl pomiarowy na centrach obróbkowych CNC! **`CYCLE977`** mierzy w 4 punktach otwór, okrągły czop, prostokątną kieszeń lub całą kostkę z zewnątrz (`Web / Spigot / Hole`) i jednym ruchem wyznacza dokładny **środek symetrii `(X0, Y0)` do `G54`** ALBO mierzy wykonany otwór pod łożysko i automatycznie koryguje promień frezu w tabeli zużycia `ΔR`! **`CYCLE971`** mierzy długość `L` i promień `R` obracającego się frezu na sondzie stołowej (grzybku) i kontroluje złamanie wiertła!',
+      tips: 'Kody `S_MVAR` w `CYCLE977`: `101` = zmierz **Otwór** i ustaw środek w `G54`; `102` = zmierz **Czop okrągły** i ustaw `G54`; `105` = zmierz **Kieszeń prostokątną** i ustaw `G54`; `106` = zmierz **Kostkę zewnętrzną (czop prostokątny)** i ustaw środek kostki jako `X0 Y0` w `G54`!; `201` = zmierz otwór i skoryguj zużycie narzędzia!',
+      example: '; Wizualizacja 4-punktowego pomiaru otworu fi 40 w srodku X0 Y0\nG17 G90 G54 G71\nT="SONDA_FI6" D1\nM6\nG0 X0 Y0 Z15\nG1 Z-6 F500\nG1 X17 F200\nG1 X-17\nG1 X0\nG1 Y17\nG1 Y-17\nG1 Y0\nG0 Z25\nM30',
+      params: [
+        { name: 'S_MVAR', label: 'Tryb (101=Otwór->G54, 102=Czop->G54, 106=Kostka->G54)', unit: 'kod', def: '101', desc: 'Setki: 1=zapisz G54, 2=zapisz zużycie narz.; Jedności: 1=Otwór, 2=Czop, 3=Rowek, 4=Żebro, 5=Kieszeń, 6=Kostka.' },
+        { name: 'S_KNUM', label: 'Docelowa baza zerowa (1=G54, 2=G55...)', unit: '1..99', def: '1', desc: 'W której bazie zapisać wyznaczony środek X0, Y0.' },
+        { name: 'S_KNUM1', label: 'Pomocnicze*', unit: '', def: '', desc: 'Zostaw puste.' },
+        { name: 'S_PRNUM', label: 'Kalibracja sondy (1)', unit: 'int', def: '1', desc: 'Rekord danych sondy.' },
+        { name: 'S_SETV', label: 'Średnica nominalna otworu / czopa Ø', unit: 'mm', def: '40', desc: 'Oczekiwana średnica (dla kostki zostaw puste i podaj `S_SETV0/1`).' },
+        { name: 'S_SETV0', label: 'Długość kostki/kieszeni w X* (dla S_MVAR=x05/x06)', unit: 'mm', def: '', desc: 'Wymiar X mierzonego prostokąta.' },
+        { name: 'S_SETV1', label: 'Szerokość kostki/kieszeni w Y*', unit: 'mm', def: '', desc: 'Wymiar Y mierzonego prostokąta.' },
+        { name: 'S_FA', label: 'Droga pomiarowa dobiegowa', unit: 'mm', def: '3', desc: 'Dystans startu pomiaru przed ścianką.' },
+        { name: 'S_TSA', label: 'Strefa bezpieczeństwa (tolerancja bazy)', unit: 'mm', def: '2', desc: 'Próg alarmu przesunięcia.' },
+        { name: 'S_STA1', label: 'Kąt obrotu osi pomiarów', unit: '°', def: '0', desc: 'Domyślnie `0°` (wzdłuż osi X i Y).' },
+        { name: 'S_ID', label: 'Zagłębienie kulki sondy poniżej góry czopa/kostki', unit: 'mm', def: '-6', desc: 'Na jakiej głębokości Z sonda ma dotknąć bocznych ścianek kostki/czopa.' }
+      ]
+    }
+  ];
+
+  window.CNCData = window.CNCData || {};
+  window.CNCData.sinumerikCycles = SINUMERIK_CYCLES;
+})();

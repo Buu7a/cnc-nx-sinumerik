@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="description" content="Kompleksowe centrum wiedzy, szkolenia, kalkulatorów i symulatora 3D G-code dla Obróbki Skrawaniem, Siemens NX CAM oraz Sinumerik (SinuTrain / ShopMill / ShopTurn)." />
+  <title>CNC · NX CAM · Sinumerik — Centrum Wiedzy & Symulator 3D</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <!-- Three.js WebGL dla bryłowego symulatora 3D usuwania materiału -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+  <!-- KaTeX do czytelnego wyświetlania wzorów technologicznych -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- PASEK BOCZNY NAWIGACJI -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand" onclick="CNCApp.navigate('dashboard')">
+        <div class="brand-logo" title="CNC · NX · Sinumerik Hub">CNC</div>
+        <div class="brand-text">
+          <span class="brand-title">CNC · NX · Sinumerik</span>
+          <span class="brand-subtitle">Kompendium & Symulator 3D</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-section-label">Centrum Główne</div>
+        <button class="nav-item active" data-route="dashboard" onclick="CNCApp.navigate('dashboard')">
+          <span class="nav-icon">🏠</span>
+          <span>Pulpit & Zakładki</span>
+          <span class="nav-badge" id="badgeBookmarks">0</span>
+        </button>
+
+        <div class="nav-section-label">Baza Wiedzy (Wiki)</div>
+        <button class="nav-item" data-route="nxcam" onclick="CNCApp.navigate('nxcam')">
+          <span class="nav-icon">💠</span>
+          <span>Siemens NX CAM</span>
+          <span class="nav-badge" id="badgeNxOps">0</span>
+        </button>
+        <button class="nav-item" data-route="sinumerik" onclick="CNCApp.navigate('sinumerik')">
+          <span class="nav-icon">🎛️</span>
+          <span>Sinumerik & SinuTrain</span>
+          <span class="nav-badge" id="badgeSinu">ISO/WOP</span>
+        </button>
+        <button class="nav-item" data-route="machining" onclick="CNCApp.navigate('machining')">
+          <span class="nav-icon">⚙️</span>
+          <span>Obróbka, Narzędzia & Tabele</span>
+        </button>
+
+        <div class="nav-section-label">Narzędzia Interaktywne</div>
+        <button class="nav-item" data-route="simulator" onclick="CNCApp.navigate('simulator')">
+          <span class="nav-icon">🧊</span>
+          <span>Symulator 3D G-Code</span>
+          <span class="nav-badge">3D</span>
+        </button>
+        <button class="nav-item" data-route="calculators" onclick="CNCApp.navigate('calculators')">
+          <span class="nav-icon">🧮</span>
+          <span>Kalkulatory & Magazyn</span>
+        </button>
+        <button class="nav-item" data-route="training" onclick="CNCApp.navigate('training')">
+          <span class="nav-icon">🎓</span>
+          <span>Szkolenia, Quizy & Wiki</span>
+        </button>
+
+        <div class="nav-section-label">Konfiguracja</div>
+        <button class="nav-item" data-route="settings" onclick="CNCApp.navigate('settings')">
+          <span class="nav-icon">🎨</span>
+          <span>Wygląd & Synchronizacja</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill" onclick="CNCApp.navigate('settings')" title="Kliknij, aby skonfigurować synchronizację GitHub Gist między urządzeniami">
+          <span class="sync-dot" id="syncDot"></span>
+          <div style="overflow:hidden;">
+            <div style="font-weight:600; font-size:0.77rem; color:var(--text-main);" id="syncLabel">Tryb lokalny</div>
+            <div style="font-size:0.69rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="syncSubLabel">Skonfiguruj GitHub Gist Sync</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- GŁÓWNA CZĘŚĆ ROBOCZA -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <button class="mobile-menu-btn" onclick="CNCApp.toggleSidebar()" aria-label="Menu">☰</button>
+
+        <div class="global-search-wrap" id="globalSearchWrap">
+          <span class="search-icon-left">🔍</span>
+          <input
+            type="search"
+            id="globalSearchInput"
+            class="global-search-input"
+            placeholder="Szukaj operacji NX, opcji (np. Kąt stromości, IPW), cykli (CYCLE83), G-code, wzorów..."
+            autocomplete="off"
+          />
+          <span class="search-kbd">Ctrl+K</span>
+          <div class="search-dropdown" id="searchDropdown"></div>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="btn btn-sm btn-secondary" onclick="CNCApp.openNewWikiModal()" title="Dodaj własny artykuł lub notatkę techniczną">
+            <span>＋ Wpis Wiki</span>
+          </button>
+          <button class="btn btn-sm btn-icon" onclick="CNCApp.quickSyncNow()" title="Synchronizuj teraz z chmurą GitHub Gist">
+            🔄
+          </button>
+          <button class="btn btn-sm btn-icon" onclick="CNCApp.navigate('settings')" title="Personalizacja motywu i kolorów">
+            🎨
+          </button>
+        </div>
+      </header>
+
+      <main class="content-area" id="appContent">
+        <div class="card" style="text-align:center; padding:3rem;">
+          <div style="font-size:2rem; margin-bottom:0.5rem;">⚙️</div>
+          <div style="font-weight:700;">Ładowanie bazy wiedzy CNC · NX CAM · Sinumerik...</div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL UNIWERSALNY -->
+  <div class="modal-backdrop" id="appModal" onclick="if(event.target===this) CNCApp.closeModal()">
+    <div class="modal-box" id="appModalContent"></div>
+  </div>
+
+  <!-- POWIADOMIENIA TOAST -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- MODUŁY RDZENIA I DANYCH (Zero-build, kompatybilne z GitHub Pages oraz lokalnym uruchomieniem) -->
+  <script src="./js/core/state.js" defer></script>
+  <script src="./js/core/theme.js" defer></script>
+  <script src="./js/core/sync.js" defer></script>
+
+  <script src="./js/data/nx-cam.js" defer></script>
+  <script src="./js/data/sinumerik-panel.js" defer></script>
+  <script src="./js/data/sinumerik-cycles.js" defer></script>
+  <script src="./js/data/shopmill-turn.js" defer></script>
+  <script src="./js/data/machining.js" defer></script>
+  <script src="./js/data/training.js" defer></script>
+
+  <script src="./js/modules/simulator3d.js" defer></script>
+  <script src="./js/modules/calculators.js" defer></script>
+  <script src="./js/app.js" defer></script>
+
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
