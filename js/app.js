@@ -26,7 +26,7 @@
     isoCodeSelected: ['C', 'N', 'M', 'G', '12', '04', '08', 'PM'],
     isoActiveSlot: 0,
     threadFilter: '',
-    threadFamFilter: 'ALL',
+    threadFamFilter: 'M',
     pitchTableDialMode: 'rad', // 'rad' | 'dia' | 'comp'
     passCalc: {
       selectedThreadId: 'th-m20',
@@ -46,6 +46,7 @@
       cncDialect: 'sinumerik' // 'sinumerik' | 'fanuc'
     },
 
+    calcSubTab: 'mill',
     trainSubTab: 'wiki', // 'wiki' | 'labs' | 'quiz'
     quizAnswers: {},
     quizSubmitted: false
@@ -1107,6 +1108,9 @@
             </div>
           </div>
 
+          <!-- GRAFIKA TECHNICZNA SVG: CO OZNACZA KAŻDY WYMIAR W ROZPISCE PRZEJAZDÓW -->
+          ${thDb.renderPassDiagramHtml ? thDb.renderPassDiagramHtml(passRes, pc) : ''}
+
           <!-- TABELA PRZEJAZD PO PRZEJEŹDZIE -->
           <div class="table-wrap" style="margin-bottom:0.95rem;">
             <table class="data-table">
@@ -1228,27 +1232,34 @@
           <strong>(3) Tokarka CNC:</strong> nigdy nie zmieniaj obrotów wrzeciona potencjometrem <code>Spindle Override %</code> pomiędzy kolejnymi przejazdami <code>G33</code>/<code>CYCLE97</code> (zmiana prędkości zmienia opóźnienie serwonapędu osi Z i „rozjedzie” nitkę gwintu!).
         </div>
 
-        <!-- 4. PEŁNA ENCYKLOPEDIA WSZYSTKICH GWINTÓW (240+ ROZMIARÓW WSZYSTKICH NORM) -->
+        <!-- 4. PODZIAŁ GWINTÓW NA OSOBNE ZAKŁADKI WG NORM -->
         <div class="card">
           <div class="card-title">
-            <span>🔩 Pełna Encyklopedia Wszystkich Gwintów (${filteredThreads.length} z ${allThreads.length} pozycji)</span>
+            <span>🔩 Katalog Gwintów wg Norm — Wybrana zakładka (${filteredThreads.length} pozycji)</span>
             <input
               type="search"
               id="threadSearchInput"
               class="form-input"
-              style="max-width:310px; padding:0.36rem 0.65rem; font-size:0.82rem;"
-              placeholder="🔍 Szukaj np. M14x1.25, G 1/2, NPT, Tr 20, PG 16, KM6, 19 TPI..."
+              style="max-width:330px; padding:0.36rem 0.65rem; font-size:0.82rem;"
+              placeholder="🔍 Szukaj w gwintach (np. M14x1.25, G 1/2, NPT, Tr 20, PG 16)..."
               value="${escapeHtml(uiState.threadFilter)}"
               oninput="CNCApp.setThreadFilter(this.value)"
             />
           </div>
 
-          <!-- Pigułki filtrów rodzin gwintów -->
-          <div style="display:flex; flex-wrap:wrap; gap:0.38rem; margin-bottom:0.85rem;">
+          <!-- Pasek osobnych zakładek rodzajów gwintów (w tym osobno M normatywne i MF drobnozwojne!) -->
+          <div class="tabs-bar" style="margin-bottom:0.9rem;">
             ${thDb.families.map(([fCode, fName]) => `
-              <button class="btn btn-sm ${uiState.threadFamFilter === fCode ? 'btn-primary' : ''}" onclick="CNCApp.setThreadFamFilter('${fCode}')">${escapeHtml(fName)}</button>
+              <button class="tab-btn ${uiState.threadFamFilter === fCode ? 'active' : ''}" onclick="CNCApp.setThreadFamFilter('${fCode}')">${escapeHtml(fName)}</button>
             `).join('')}
           </div>
+
+          ${thFilter && filteredThreads.length === 0 && uiState.threadFamFilter !== 'ALL' ? `
+            <div class="callout" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0;">
+              <span>Brak wyników dla „<strong>${escapeHtml(uiState.threadFilter)}</strong>” w bieżącej zakładce.</span>
+              <button class="btn btn-sm btn-primary" onclick="CNCApp.setThreadFamFilter('ALL')">🔎 Przeszukaj wszystkie ${allThreads.length} gwintów →</button>
+            </div>
+          ` : ''}
 
           <div class="table-wrap">
             <table class="data-table">
@@ -1791,7 +1802,7 @@
           snippet: `d=${th.d} mm, P=${th.pitch} mm${th.tpi ? ' (' + th.tpi + ' TPI)' : ''}, Wiertło: Ø${th.drillCut.toFixed(2)} mm, h3=${th.h3} mm`,
           action: () => {
             uiState.machSubTab = 'threads';
-            uiState.threadFamFilter = 'ALL';
+            uiState.threadFamFilter = th.family || 'M';
             uiState.threadFilter = '';
             navigate('machining');
             CNCApp.loadThreadToPassCalc(th.id, true);
@@ -1944,19 +1955,128 @@
   }
 
   // ==========================================================================
-  // ROUTING I RENDEROWANIE GŁÓWNEGO WIDOKU
+  // ROUTING Z ZAPAMIĘTYWANIEM AKTYWNEJ ZAKŁADKI PO ODŚWIEŻENIU (#HASH + LOCALSTORAGE)
   // ==========================================================================
-  function navigate(route) {
-    currentRoute = route;
+  const NAV_STORAGE_KEY = 'cnc_hub_nav_state_v1';
+  const VALID_ROUTES = ['dashboard', 'nxcam', 'sinumerik', 'machining', 'simulator', 'calculators', 'training', 'settings'];
+
+  function buildCurrentHash() {
+    if (currentRoute === 'nxcam') {
+      return uiState.nxSubTab === 'ops'
+        ? `#nxcam/ops/${uiState.nxSelectedOpId}`
+        : `#nxcam/${uiState.nxSubTab}`;
+    }
+    if (currentRoute === 'sinumerik') {
+      if (uiState.sinuSubTab === 'cycles') return `#sinumerik/cycles/${uiState.sinuSelectedCycleId}`;
+      if (uiState.sinuSubTab === 'wop') return `#sinumerik/wop/${uiState.sinuWopMode}`;
+      return `#sinumerik/${uiState.sinuSubTab}`;
+    }
+    if (currentRoute === 'machining') {
+      return uiState.machSubTab === 'threads'
+        ? `#machining/threads/${uiState.threadFamFilter}`
+        : `#machining/${uiState.machSubTab}`;
+    }
+    if (currentRoute === 'calculators') return `#calculators/${uiState.calcSubTab}`;
+    if (currentRoute === 'training') return `#training/${uiState.trainSubTab}`;
+    return `#${currentRoute}`;
+  }
+
+  function persistNavState(pushHistoryEntry) {
+    const newHash = buildCurrentHash();
+    try {
+      localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({
+        route: currentRoute,
+        nxSubTab: uiState.nxSubTab,
+        nxSelectedOpId: uiState.nxSelectedOpId,
+        sinuSubTab: uiState.sinuSubTab,
+        sinuSelectedCycleId: uiState.sinuSelectedCycleId,
+        sinuWopMode: uiState.sinuWopMode,
+        machSubTab: uiState.machSubTab,
+        threadFamFilter: uiState.threadFamFilter,
+        calcSubTab: uiState.calcSubTab,
+        trainSubTab: uiState.trainSubTab
+      }));
+    } catch (_) { /* ignore storage quota */ }
+
+    if (window.location.hash !== newHash) {
+      if (pushHistoryEntry && window.history && window.history.pushState) {
+        window.history.pushState(null, '', newHash);
+      } else if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', newHash);
+      } else {
+        window.location.hash = newHash;
+      }
+    }
+  }
+
+  function applyHashToState(hashStr) {
+    const clean = String(hashStr || '').replace(/^#\/?/, '').trim();
+    if (!clean) return false;
+    const parts = clean.split('/');
+    const rt = parts[0];
+    if (!VALID_ROUTES.includes(rt)) return false;
+
+    currentRoute = rt;
+    if (rt === 'nxcam' && parts[1]) {
+      uiState.nxSubTab = parts[1];
+      if (parts[1] === 'ops' && parts[2]) uiState.nxSelectedOpId = parts[2];
+    } else if (rt === 'sinumerik' && parts[1]) {
+      uiState.sinuSubTab = parts[1];
+      if (parts[1] === 'cycles' && parts[2]) uiState.sinuSelectedCycleId = parts[2];
+      if (parts[1] === 'wop' && parts[2]) uiState.sinuWopMode = parts[2];
+    } else if (rt === 'machining' && parts[1]) {
+      uiState.machSubTab = parts[1];
+      if (parts[1] === 'threads' && parts[2]) uiState.threadFamFilter = parts[2];
+    } else if (rt === 'calculators' && parts[1]) {
+      uiState.calcSubTab = parts[1];
+    } else if (rt === 'training' && parts[1]) {
+      uiState.trainSubTab = parts[1];
+    }
+    return true;
+  }
+
+  function restoreInitialNavState() {
+    if (window.location.hash && window.location.hash.length > 1) {
+      if (applyHashToState(window.location.hash)) return;
+    }
+    try {
+      const raw = localStorage.getItem(NAV_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && VALID_ROUTES.includes(saved.route)) {
+        currentRoute = saved.route;
+        if (saved.nxSubTab) uiState.nxSubTab = saved.nxSubTab;
+        if (saved.nxSelectedOpId) uiState.nxSelectedOpId = saved.nxSelectedOpId;
+        if (saved.sinuSubTab) uiState.sinuSubTab = saved.sinuSubTab;
+        if (saved.sinuSelectedCycleId) uiState.sinuSelectedCycleId = saved.sinuSelectedCycleId;
+        if (saved.sinuWopMode) uiState.sinuWopMode = saved.sinuWopMode;
+        if (saved.machSubTab) uiState.machSubTab = saved.machSubTab;
+        if (saved.threadFamFilter) uiState.threadFamFilter = saved.threadFamFilter;
+        if (saved.calcSubTab) uiState.calcSubTab = saved.calcSubTab;
+        if (saved.trainSubTab) uiState.trainSubTab = saved.trainSubTab;
+      }
+    } catch (_) { /* ignore */ }
+  }
+
+  function syncSidebarActiveItem() {
     document.querySelectorAll('#sidebarNav .nav-item').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-route') === route);
+      btn.classList.toggle('active', btn.getAttribute('data-route') === currentRoute);
     });
+  }
+
+  function navigate(route) {
+    const changedRoute = currentRoute !== route;
+    currentRoute = route;
+    syncSidebarActiveItem();
     document.getElementById('sidebar')?.classList.remove('open');
+    persistNavState(changedRoute);
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function render() {
+    syncSidebarActiveItem();
+    persistNavState(false);
     updateSidebarBadges();
     const host = document.getElementById('appContent');
     if (!host) return;
@@ -2221,6 +2341,10 @@
       navigate('simulator');
     },
 
+    // Kalkulatory podzakładka (do zapamiętywania stanu po F5)
+    getCalcSubTab() { return uiState.calcSubTab || 'mill'; },
+    setCalcSubTabSilent(tab) { uiState.calcSubTab = tab; persistNavState(false); },
+
     // Szkolenia, Quiz i Własna Wiki
     setTrainTab(t) { uiState.trainSubTab = t; render(); },
     openNewWikiModal() { openWikiModal(null); },
@@ -2369,11 +2493,19 @@
     else updateSidebarBadges();
   });
 
-  // Start aplikacji po załadowaniu DOM
+  // Obsługa przycisków Wstecz / Dalej w przeglądarce
+  window.addEventListener('popstate', () => {
+    if (applyHashToState(window.location.hash)) {
+      render();
+    }
+  });
+
+  // Start aplikacji po załadowaniu DOM (przywraca ostatnio otwartą zakładkę po F5 / Ctrl+F5!)
   window.addEventListener('DOMContentLoaded', () => {
     window.CNCTheme.apply(window.CNCState.get().theme);
     window.CNCSync.onStatusChange(updateSyncIndicator);
     updateSyncIndicator(window.CNCSync.getConfig());
+    restoreInitialNavState();
     initGlobalSearch();
     render();
   });

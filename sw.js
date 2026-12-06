@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cnc-nx-sinumerik-hub-v5';
+const CACHE_NAME = 'cnc-nx-sinumerik-hub-v6';
 const ASSETS = [
   './',
   './index.html',

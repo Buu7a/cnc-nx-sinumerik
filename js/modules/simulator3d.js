@@ -246,7 +246,11 @@ G0 Z30 M30`
       }
     }
 
-    if (raw.includes('GROOVE') || raw.includes('PLUNGE')) {
+    if (raw.includes('BORE') || raw.includes('BORING') || raw.includes('WYTACZ')) {
+      const m = raw.match(/(\d+(\.\d+)?)/);
+      return { name: raw, diameter: m ? Number(m[1]) : 12, cornerRadius: 0.4, kind: 'lathe_bore', tipAngle: 55 };
+    }
+    if (raw.includes('GROOVE') || raw.includes('PLUNGE') || raw.includes('PRZECIN')) {
       const m = raw.match(/(\d+(\.\d+)?)/);
       return { name: raw, diameter: 3, width: m ? Number(m[1]) : 3, cornerRadius: 0.2, kind: 'lathe_groove', tipAngle: 180 };
     }
@@ -1022,6 +1026,11 @@ G0 Z30 M30`
         continue;
       }
 
+      // Instrukcja definicji półfabrykatu Sinumerik Operate WORKPIECE(...) — odczytywana automatycznie przed kompilacją
+      if (/^WORKPIECE\s*\(/i.test(line)) {
+        continue;
+      }
+
       // Bezpośrednie wywołanie cyklu np. POCKET3(...), HOLES2(...), CYCLE95(...)
       const cycMatch = line.match(/^([A-Za-z0-9_]+)\s*\((.*)\)\s*$/);
       if (cycMatch) {
@@ -1308,6 +1317,108 @@ G0 Z30 M30`
     return { segments, alarms };
   }
 
+  // Odczyt komendy WORKPIECE(...) bezpośrednio z nagłówka programu Sinumerik Operate / SinuTrain!
+  function parseWorkpieceFromCode(code) {
+    const m = String(code || '').match(/^\s*WORKPIECE\s*\(([^)]*)\)/im);
+    if (!m) return null;
+    const rawArgs = m[1].split(',').map((s) => s.trim().replace(/^["']|["']$/g, ''));
+    const shapeRaw = (rawArgs[3] || '').toUpperCase();
+    const za = Number(rawArgs[5]);
+    const zi = Number(rawArgs[6]);
+    const zb = Number(rawArgs[7]);
+    const p8 = Number(rawArgs[8]);
+    const p9 = Number(rawArgs[9]);
+    const p10 = Number(rawArgs[10]);
+    const p11 = Number(rawArgs[11]);
+
+    const zTop = Number.isFinite(za) ? za : 0;
+    const zBot = Number.isFinite(zi) ? (zi < zTop ? zi : zTop - Math.abs(zi || 25)) : zTop - 25;
+    const heightOrLen = Math.max(4, Math.abs(zTop - zBot));
+
+    if (shapeRaw === 'BOX') {
+      const x0 = Number.isFinite(p8) ? p8 : -50;
+      const y0 = Number.isFinite(p9) ? p9 : -40;
+      const x1 = Number.isFinite(p10) ? p10 : 50;
+      const y1 = Number.isFinite(p11) ? p11 : 40;
+      return {
+        targetMode: 'mill',
+        millBlank: {
+          shape: 'box',
+          ox: Math.min(x0, x1),
+          oy: Math.min(y0, y1),
+          lx: Math.max(10, Math.abs(x1 - x0)),
+          ly: Math.max(10, Math.abs(y1 - y0)),
+          lz: heightOrLen,
+          oz: Math.min(zTop, zBot)
+        }
+      };
+    }
+    if (shapeRaw === 'RECTANGLE') {
+      const w = Math.max(10, Math.abs(p8 || 100));
+      const l = Math.max(10, Math.abs(p9 || 80));
+      return {
+        targetMode: 'mill',
+        millBlank: {
+          shape: 'box',
+          ox: -w / 2,
+          oy: -l / 2,
+          lx: w,
+          ly: l,
+          lz: heightOrLen,
+          oz: Math.min(zTop, zBot)
+        }
+      };
+    }
+    if (shapeRaw === 'PIPE') {
+      const xa = Math.max(10, Math.abs(p8 || 60));
+      const xi = Math.max(0, Math.min(xa - 2, Math.abs(p9 || 24)));
+      return {
+        targetMode: 'lathe',
+        latheBlank: {
+          shape: 'pipe',
+          diameter: xa,
+          innerDiameter: xi,
+          length: Math.max(15, heightOrLen),
+          zFront: zTop,
+          zClamp: Number.isFinite(zb) ? zb : (zTop - heightOrLen + 16)
+        }
+      };
+    }
+    if (shapeRaw === 'CYLINDER') {
+      const modeCode = Number(rawArgs[4]) || 0;
+      const d = Math.max(10, Math.abs(p8 || 60));
+      // W Sinumeriku modeCode=64/112 lub G17 w kodzie oznacza krążek na frezarce, 192 lub G18 oznacza wałek tokarski
+      const hasG18 = /\bG18\b|\bDIAMON\b|\bCYCLE9[457]\b|\bG33\b/i.test(code);
+      if (modeCode === 192 || (modeCode !== 64 && hasG18)) {
+        return {
+          targetMode: 'lathe',
+          latheBlank: {
+            shape: 'cylinder',
+            diameter: d,
+            innerDiameter: 0,
+            length: Math.max(15, heightOrLen),
+            zFront: zTop,
+            zClamp: Number.isFinite(zb) ? zb : (zTop - heightOrLen + 16)
+          }
+        };
+      }
+      return {
+        targetMode: 'mill',
+        millBlank: {
+          shape: 'cylinder',
+          diameter: d,
+          ox: -d / 2,
+          oy: -d / 2,
+          lx: d,
+          ly: d,
+          lz: heightOrLen,
+          oz: Math.min(zTop, zBot)
+        }
+      };
+    }
+    return null;
+  }
+
   // ==========================================================================
   // SILNIK SCENY WEBGL 3D (THREE.JS) Z USUWANIA MATERIAŁU NA ŻYWO
   // ==========================================================================
@@ -1330,23 +1441,31 @@ G0 Z30 M30`
           <h1 class="page-title">🧊 Bryłowy Symulator 3D G-Code (Sinumerik)</h1>
           <p class="page-desc">Symulacja usuwania materiału 3D w czasie rzeczywistym dla frezarek i tokarek CNC ze sprawdzaniem składni Sinumerika, cyklami (CYCLE81–97, POCKET3/4, SLOT1, HOLES2) oraz detekcją kolizji szybkiego ruchu G0.</p>
         </div>
-        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap; align-items:center;">
           <div class="seg-group" id="simModeSeg">
             <button class="seg-btn active" data-mode="mill">🟦 Frezarka 3-Osiowa (Bryła)</button>
-            <button class="seg-btn" data-mode="lathe">🔄 Tokarka CNC (Wałek 3D)</button>
+            <button class="seg-btn" data-mode="lathe">🔄 Tokarka CNC (Wałek / Rura 3D)</button>
           </div>
-          <button class="btn btn-sm btn-secondary" id="btnSaveSimProg">💾 Zapisz program w chmurze</button>
+          <button class="btn btn-sm btn-primary" id="btnOpenBlankGen" title="Generator bryły półfabrykatu WORKPIECE jak w Sinumerik Operate">📦 Półfabrykat (WORKPIECE)</button>
+          <button class="btn btn-sm btn-secondary" id="btnOpenToolPicker" title="Wybierz i wstaw narzędzie z magazynu lub listy SinuTrain">🔧 Narzędzie (T=...)</button>
         </div>
       </div>
 
-      <!-- Pasek wyboru gotowych programów i zapisanych programów użytkownika -->
+      <!-- Pasek wyboru, dodawania, nadpisywania i usuwania własnych programów + półfabrykat -->
       <div class="card" style="margin-bottom:1rem; padding:0.8rem 1rem;">
-        <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:end;">
-          <div class="form-group" style="flex:1; min-width:260px;">
-            <label class="form-label">📂 Wczytaj program demonstracyjny lub własny zapisany program</label>
+        <div style="display:flex; flex-wrap:wrap; gap:0.55rem; align-items:end; margin-bottom:0.65rem; padding-bottom:0.65rem; border-bottom:1px solid var(--border-color);">
+          <div class="form-group" style="flex:1; min-width:250px;">
+            <label class="form-label">📂 Biblioteka programów (Szkoleniowe + Twoje zapisane programy)</label>
             <select class="form-select" id="simPresetSelect"></select>
           </div>
-          <div id="simBlankInputs" style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:end;"></div>
+          <button class="btn btn-sm" id="btnNewSimProg" title="Wyczyść edytor i utwórz nowy szablon programu NC">＋ Nowy pusty</button>
+          <button class="btn btn-sm btn-secondary" id="btnSaveSimProg" title="Zapisz bieżący kod pod nową nazwą w Twojej bibliotece">💾 Zapisz jako nowy</button>
+          <button class="btn btn-sm btn-primary" id="btnOverwriteSimProg" style="display:none;" title="Zapisz zmiany w aktualnie wybranym Twoim programie">💾 Nadpisz</button>
+          <button class="btn btn-sm btn-danger" id="btnDeleteSimProg" style="display:none;" title="Usuń wybrany własny program z listy">🗑️ Usuń program</button>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:0.65rem; align-items:end;">
+          <div id="simBlankInputs" style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:end; flex:1;"></div>
           <button class="btn btn-primary" id="btnCompileRun">▶ Przelicz & Symuluj</button>
           <button class="btn" id="btnInstantEnd" title="Natychmiast pokaż gotowy detal po całej obróbce">⏭ Gotowy detal (100%)</button>
           <button class="btn" id="btnResetStock" title="Przywróć nienaruszony półfabrykat">↺ Reset bryły</button>
@@ -1436,8 +1555,8 @@ G0 Z30 M30`
 
     // Konfiguracja stanu symulatora
     let machineMode = activeDemo.machineType || 'mill';
-    let millBlank = machineMode === 'mill' && activeDemo.blank ? { ...activeDemo.blank } : { ...DEMO_PROGRAMS[0].blank };
-    let latheBlank = machineMode === 'lathe' && activeDemo.blank ? { ...activeDemo.blank } : { diameter: 56, length: 85, zFront: 1 };
+    let millBlank = machineMode === 'mill' && activeDemo.blank ? { shape: 'box', ...activeDemo.blank } : { shape: 'box', ...DEMO_PROGRAMS[0].blank };
+    let latheBlank = machineMode === 'lathe' && activeDemo.blank ? { shape: 'cylinder', innerDiameter: 0, ...activeDemo.blank } : { shape: 'cylinder', diameter: 56, innerDiameter: 0, length: 85, zFront: 1 };
     container.querySelectorAll('#simModeSeg .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-mode') === machineMode);
     });
@@ -1466,6 +1585,15 @@ G0 Z30 M30`
         html += `</optgroup>`;
       }
       presetSel.innerHTML = html;
+      updateUserProgramActionButtons();
+    }
+
+    function updateUserProgramActionButtons() {
+      const isUserProg = String(presetSel.value || '').startsWith('user:');
+      const btnOw = container.querySelector('#btnOverwriteSimProg');
+      const btnDel = container.querySelector('#btnDeleteSimProg');
+      if (btnOw) btnOw.style.display = isUserProg ? 'inline-flex' : 'none';
+      if (btnDel) btnDel.style.display = isUserProg ? 'inline-flex' : 'none';
     }
 
     function renderBlankControls() {
@@ -1477,40 +1605,80 @@ G0 Z30 M30`
         lblCutaway.hidden = true;
         droRowY.style.display = 'flex';
         droLabelX.textContent = 'X:';
+        const isCyl = millBlank.shape === 'cylinder';
         blankInputsHost.innerHTML = `
-          <div class="form-group"><label class="form-label">Dł. X</label><input type="number" id="inBx" class="form-input form-mono" style="width:74px; padding:0.38rem;" value="${millBlank.lx}" /></div>
-          <div class="form-group"><label class="form-label">Szer. Y</label><input type="number" id="inBy" class="form-input form-mono" style="width:74px; padding:0.38rem;" value="${millBlank.ly}" /></div>
-          <div class="form-group"><label class="form-label">Wys. Z</label><input type="number" id="inBz" class="form-input form-mono" style="width:70px; padding:0.38rem;" value="${millBlank.lz}" /></div>
-          <div class="form-group"><label class="form-label">Pocz. X0</label><input type="number" id="inOx" class="form-input form-mono" style="width:74px; padding:0.38rem;" value="${millBlank.ox}" /></div>
-          <div class="form-group"><label class="form-label">Pocz. Y0</label><input type="number" id="inOy" class="form-input form-mono" style="width:74px; padding:0.38rem;" value="${millBlank.oy}" /></div>
-          <div class="form-group"><label class="form-label">Góra Z+</label><input type="number" id="inZtop" class="form-input form-mono" style="width:68px; padding:0.38rem;" value="${millBlank.oz + millBlank.lz}" /></div>
+          <div class="form-group">
+            <label class="form-label">Kształt</label>
+            <select id="inMillShape" class="form-select" style="padding:0.38rem 0.5rem; font-size:0.8rem;">
+              <option value="box" ${!isCyl ? 'selected' : ''}>Kostka (BOX)</option>
+              <option value="cylinder" ${isCyl ? 'selected' : ''}>Walec (CYLINDER)</option>
+            </select>
+          </div>
+          ${isCyl ? `
+            <div class="form-group"><label class="form-label">Średnica ØXA</label><input type="number" id="inMillDia" class="form-input form-mono" style="width:86px; padding:0.38rem;" value="${millBlank.lx}" /></div>
+          ` : `
+            <div class="form-group"><label class="form-label">Dł. X</label><input type="number" id="inBx" class="form-input form-mono" style="width:68px; padding:0.38rem;" value="${millBlank.lx}" /></div>
+            <div class="form-group"><label class="form-label">Szer. Y</label><input type="number" id="inBy" class="form-input form-mono" style="width:68px; padding:0.38rem;" value="${millBlank.ly}" /></div>
+            <div class="form-group"><label class="form-label">Pocz. X0</label><input type="number" id="inOx" class="form-input form-mono" style="width:68px; padding:0.38rem;" value="${millBlank.ox}" /></div>
+            <div class="form-group"><label class="form-label">Pocz. Y0</label><input type="number" id="inOy" class="form-input form-mono" style="width:68px; padding:0.38rem;" value="${millBlank.oy}" /></div>
+          `}
+          <div class="form-group"><label class="form-label">Wys. H</label><input type="number" id="inBz" class="form-input form-mono" style="width:66px; padding:0.38rem;" value="${millBlank.lz}" /></div>
+          <div class="form-group"><label class="form-label">Góra ZA</label><input type="number" id="inZtop" class="form-input form-mono" style="width:66px; padding:0.38rem;" value="${millBlank.oz + millBlank.lz}" /></div>
         `;
+        const shSel = blankInputsHost.querySelector('#inMillShape');
+        if (shSel) {
+          shSel.addEventListener('change', () => {
+            millBlank.shape = shSel.value;
+            if (millBlank.shape === 'cylinder') {
+              const d = Math.max(20, millBlank.lx || 100);
+              millBlank.lx = d; millBlank.ly = d; millBlank.ox = -d / 2; millBlank.oy = -d / 2;
+            }
+            renderBlankControls();
+            compileAndStart(false);
+          });
+        }
       } else {
         lblCutaway.hidden = false;
         droRowY.style.display = 'none';
         droLabelX.textContent = 'ØX:';
         blankInputsHost.innerHTML = `
-          <div class="form-group"><label class="form-label">Średnica Ø [mm]</label><input type="number" id="inLd" class="form-input form-mono" style="width:92px; padding:0.38rem;" value="${latheBlank.diameter}" /></div>
-          <div class="form-group"><label class="form-label">Długość L [mm]</label><input type="number" id="inLl" class="form-input form-mono" style="width:92px; padding:0.38rem;" value="${latheBlank.length}" /></div>
-          <div class="form-group"><label class="form-label">Czoło Z+ [mm]</label><input type="number" id="inLz" class="form-input form-mono" style="width:82px; padding:0.38rem;" value="${latheBlank.zFront}" /></div>
+          <div class="form-group"><label class="form-label">Średnica ØXA</label><input type="number" id="inLd" class="form-input form-mono" style="width:84px; padding:0.38rem;" value="${latheBlank.diameter}" /></div>
+          <div class="form-group"><label class="form-label">Otwór rury ØXI</label><input type="number" id="inLdi" class="form-input form-mono" style="width:84px; padding:0.38rem;" value="${latheBlank.innerDiameter || 0}" title="0 = pełny wałek, >0 = rura / tuleja z otworem wewnętrznym" /></div>
+          <div class="form-group"><label class="form-label">Długość L</label><input type="number" id="inLl" class="form-input form-mono" style="width:80px; padding:0.38rem;" value="${latheBlank.length}" /></div>
+          <div class="form-group"><label class="form-label">Czoło ZA</label><input type="number" id="inLz" class="form-input form-mono" style="width:74px; padding:0.38rem;" value="${latheBlank.zFront}" /></div>
         `;
       }
     }
 
     function readBlankFromInputs() {
       if (machineMode === 'mill') {
-        const lx = Math.max(10, Number(container.querySelector('#inBx')?.value) || 120);
-        const ly = Math.max(10, Number(container.querySelector('#inBy')?.value) || 90);
+        const shape = container.querySelector('#inMillShape')?.value || millBlank.shape || 'box';
         const lz = Math.max(4, Number(container.querySelector('#inBz')?.value) || 25);
-        const ox = Number(container.querySelector('#inOx')?.value) || 0;
-        const oy = Number(container.querySelector('#inOy')?.value) || 0;
         const zTop = Number(container.querySelector('#inZtop')?.value) || 0;
-        millBlank = { lx, ly, lz, ox, oy, oz: zTop - lz };
+        if (shape === 'cylinder') {
+          const d = Math.max(12, Number(container.querySelector('#inMillDia')?.value) || millBlank.lx || 100);
+          millBlank = { shape: 'cylinder', diameter: d, lx: d, ly: d, lz, ox: -d / 2, oy: -d / 2, oz: zTop - lz };
+        } else {
+          const lx = Math.max(10, Number(container.querySelector('#inBx')?.value) || 120);
+          const ly = Math.max(10, Number(container.querySelector('#inBy')?.value) || 90);
+          const ox = Number(container.querySelector('#inOx')?.value) || 0;
+          const oy = Number(container.querySelector('#inOy')?.value) || 0;
+          millBlank = { shape: 'box', lx, ly, lz, ox, oy, oz: zTop - lz };
+        }
       } else {
         const diameter = Math.max(8, Number(container.querySelector('#inLd')?.value) || 56);
+        const rawInner = Math.max(0, Number(container.querySelector('#inLdi')?.value) || 0);
+        const innerDiameter = Math.min(diameter - 2, rawInner);
         const length = Math.max(15, Number(container.querySelector('#inLl')?.value) || 85);
         const zFront = Number(container.querySelector('#inLz')?.value) || 0;
-        latheBlank = { diameter, length, zFront };
+        latheBlank = {
+          shape: innerDiameter > 0 ? 'pipe' : 'cylinder',
+          diameter,
+          innerDiameter,
+          length,
+          zFront,
+          zClamp: latheBlank.zClamp
+        };
       }
     }
 
@@ -1633,49 +1801,70 @@ G0 Z30 M30`
     let toolMeshGroup = new THREE.Group();
     scene.add(toolMeshGroup);
 
-    // Dane siatki wysokości frezarskiej (Dexel 136x136)
+    // Dane siatki wysokości frezarskiej (Dexel 136x136 — obsługuje zarówno Kostkę BOX jak i Walec CYLINDER!)
     const NX = 136;
     const NY = 136;
     let millHeights = null;
+    let millVertX = null;
+    let millVertY = null;
     let millCutMask = null;
     let millTopGeom = null;
     let millSkirtGeom = null;
     let stockDirty = false;
 
-    // Dane profilu tokarskiego (260 warstw Z wzdłuż osi wałka)
+    // Dane profilu tokarskiego (260 warstw Z wzdłuż osi wałka / rury)
     const NZ_LATHE = 260;
     let latheOuterR = null;
     let latheInnerR = null;
     let latheCutMask = null;
+    let latheInnerCutMask = null;
     let latheStockMesh = null;
 
     function buildMillStock() {
       while (stockGroup.children.length) stockGroup.remove(stockGroup.children[0]);
-      const { lx, ly, lz, ox, oy, oz } = millBlank;
+      const { lx, ly, lz, ox, oy, oz, shape } = millBlank;
+      const isCyl = shape === 'cylinder';
+      const cx = ox + lx / 2;
+      const cy = oy + ly / 2;
+      const radCyl = lx / 2;
       const zTop = oz + lz;
       const zBot = oz;
 
-      gridHelper.position.set(ox + lx / 2, oy + ly / 2, zBot - 0.2);
-      camCtrl.target.set(ox + lx / 2, oy + ly / 2, zBot + lz * 0.4);
+      gridHelper.position.set(cx, cy, zBot - 0.2);
+      camCtrl.target.set(cx, cy, zBot + lz * 0.4);
       camCtrl.radius = Math.max(lx, ly) * 1.95;
       camCtrl.updateCamera();
 
-      millHeights = new Float32Array((NX + 1) * (NY + 1));
-      millCutMask = new Uint8Array((NX + 1) * (NY + 1));
+      const vCount = (NX + 1) * (NY + 1);
+      millHeights = new Float32Array(vCount);
+      millVertX = new Float32Array(vCount);
+      millVertY = new Float32Array(vCount);
+      millCutMask = new Uint8Array(vCount);
       millHeights.fill(zTop);
 
-      // Siatka górnej powierzchni z kolorami wierzchołków (surowa stal vs skrawane srebro/błękit)
+      // Siatka górnej powierzchni (dla walca używamy odwzorowania dysku zachowującego idealny okrąg na obwodzie!)
       millTopGeom = new THREE.BufferGeometry();
-      const vCount = (NX + 1) * (NY + 1);
       const positions = new Float32Array(vCount * 3);
       const colors = new Float32Array(vCount * 3);
       const indices = [];
 
       for (let iy = 0; iy <= NY; iy++) {
+        const v = (iy / NY) * 2 - 1;
         for (let ix = 0; ix <= NX; ix++) {
+          const u = (ix / NX) * 2 - 1;
           const idx = iy * (NX + 1) + ix;
-          positions[idx * 3] = ox + (ix / NX) * lx;
-          positions[idx * 3 + 1] = oy + (iy / NY) * ly;
+          let vx, vy;
+          if (isCyl) {
+            vx = cx + radCyl * u * Math.sqrt(Math.max(0, 1 - (v * v) / 2));
+            vy = cy + radCyl * v * Math.sqrt(Math.max(0, 1 - (u * u) / 2));
+          } else {
+            vx = ox + (ix / NX) * lx;
+            vy = oy + (iy / NY) * ly;
+          }
+          millVertX[idx] = vx;
+          millVertY[idx] = vy;
+          positions[idx * 3] = vx;
+          positions[idx * 3 + 1] = vy;
           positions[idx * 3 + 2] = zTop;
           colors[idx * 3] = 0.27;
           colors[idx * 3 + 1] = 0.34;
@@ -1712,21 +1901,23 @@ G0 Z30 M30`
       const sideMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5, side: THREE.DoubleSide });
       stockGroup.add(new THREE.Mesh(millSkirtGeom, sideMat));
 
-      // Dolna podstawa bryły
-      const botGeom = new THREE.PlaneGeometry(lx, ly);
+      // Dolna podstawa bryły (koło dla walca, prostokąt dla kostki)
+      const botGeom = isCyl ? new THREE.CircleGeometry(radCyl, 64) : new THREE.PlaneGeometry(lx, ly);
       const botMesh = new THREE.Mesh(botGeom, sideMat);
-      botMesh.position.set(ox + lx / 2, oy + ly / 2, zBot);
+      botMesh.position.set(cx, cy, zBot);
       stockGroup.add(botMesh);
 
       updateMillSkirt();
     }
 
     function updateMillSkirt() {
-      if (!millSkirtGeom || !millHeights) return;
-      const { lx, ly, ox, oy, oz } = millBlank;
+      if (!millSkirtGeom || !millHeights || !millVertX) return;
+      const { oz } = millBlank;
       const pos = millSkirtGeom.attributes.position.array;
       let ptr = 0;
-      const addQuad = (x1, y1, z1, x2, y2, z2) => {
+      const addEdge = (i1, i2) => {
+        const x1 = millVertX[i1], y1 = millVertY[i1], z1 = millHeights[i1];
+        const x2 = millVertX[i2], y2 = millVertY[i2], z2 = millHeights[i2];
         pos[ptr++] = x1; pos[ptr++] = y1; pos[ptr++] = oz;
         pos[ptr++] = x2; pos[ptr++] = y2; pos[ptr++] = oz;
         pos[ptr++] = x2; pos[ptr++] = y2; pos[ptr++] = z2;
@@ -1734,22 +1925,10 @@ G0 Z30 M30`
         pos[ptr++] = x2; pos[ptr++] = y2; pos[ptr++] = z2;
         pos[ptr++] = x1; pos[ptr++] = y1; pos[ptr++] = z1;
       };
-      // Przód iy=0
-      for (let ix = 0; ix < NX; ix++) {
-        addQuad(ox + (ix / NX) * lx, oy, millHeights[ix], ox + ((ix + 1) / NX) * lx, oy, millHeights[ix + 1]);
-      }
-      // Prawa ix=NX
-      for (let iy = 0; iy < NY; iy++) {
-        addQuad(ox + lx, oy + (iy / NY) * ly, millHeights[iy * (NX + 1) + NX], ox + lx, oy + ((iy + 1) / NY) * ly, millHeights[(iy + 1) * (NX + 1) + NX]);
-      }
-      // Tył iy=NY
-      for (let ix = NX; ix > 0; ix--) {
-        addQuad(ox + (ix / NX) * lx, oy + ly, millHeights[NY * (NX + 1) + ix], ox + ((ix - 1) / NX) * lx, oy + ly, millHeights[NY * (NX + 1) + ix - 1]);
-      }
-      // Lewa ix=0
-      for (let iy = NY; iy > 0; iy--) {
-        addQuad(ox, oy + (iy / NY) * ly, millHeights[iy * (NX + 1)], ox, oy + ((iy - 1) / NY) * ly, millHeights[(iy - 1) * (NX + 1)]);
-      }
+      for (let ix = 0; ix < NX; ix++) addEdge(ix, ix + 1);
+      for (let iy = 0; iy < NY; iy++) addEdge(iy * (NX + 1) + NX, (iy + 1) * (NX + 1) + NX);
+      for (let ix = NX; ix > 0; ix--) addEdge(NY * (NX + 1) + ix, NY * (NX + 1) + ix - 1);
+      for (let iy = NY; iy > 0; iy--) addEdge(iy * (NX + 1), (iy - 1) * (NX + 1));
       millSkirtGeom.attributes.position.needsUpdate = true;
       millSkirtGeom.computeVertexNormals();
     }
@@ -1776,45 +1955,50 @@ G0 Z30 M30`
       stockDirty = false;
     }
 
-    // Budowa bryły wałka tokarskiego 3D (oś obrotu wałka = oś X/Z: w scenie oś Z tokarki ułożymy poziomo wzdłuż X sceny, a średnicę pionowo w Z sceny, tak jak w prawdziwym SinuTrain!)
-    // Mapowanie tokarskie do sceny 3D: Sinu_Z -> Scene_X, Sinu_X(promień) -> Scene_Z (góra)
+    // Budowa LITEJ bryły wałka / rury tokarskiej 3D z pełnym zamknięciem ścianek przekroju 270°,
+    // ostrymi krawędziami czoła/stopni oraz odsunięciem tarczy uchwytu (brak Z-fightingu!)
     function buildLatheStock() {
       while (stockGroup.children.length) stockGroup.remove(stockGroup.children[0]);
       const r0 = latheBlank.diameter / 2;
+      const rIn0 = Math.max(0, Math.min(r0 - 1, (latheBlank.innerDiameter || 0) / 2));
       const zMin = latheBlank.zFront - latheBlank.length;
       latheOuterR = new Float32Array(NZ_LATHE + 1);
       latheInnerR = new Float32Array(NZ_LATHE + 1);
       latheCutMask = new Uint8Array(NZ_LATHE + 1);
+      latheInnerCutMask = new Uint8Array(NZ_LATHE + 1);
       latheOuterR.fill(r0);
-      latheInnerR.fill(0);
+      latheInnerR.fill(rIn0);
 
-      // Uchwyt tokarski 3-szczękowy po lewej stronie (przy zMin)
+      // Uchwyt tokarski 3-szczękowy odsunięty o 0.5 mm w lewo od tylnej ścianki wałka (eliminuje promieniste paski Z-fighting!)
       const chuckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
-      const bodyCyl = new THREE.CylinderGeometry(r0 * 1.45, r0 * 1.45, 22, 32);
+      const bodyCyl = new THREE.CylinderGeometry(r0 * 1.45, r0 * 1.45, 22, 36);
       bodyCyl.rotateZ(Math.PI / 2);
       const bodyMesh = new THREE.Mesh(bodyCyl, chuckMat);
-      bodyMesh.position.set(zMin - 11, 0, 0);
+      bodyMesh.position.set(zMin - 11.5, 0, 0);
       stockGroup.add(bodyMesh);
 
+      const clampLen = Number.isFinite(latheBlank.zClamp)
+        ? Math.max(8, Math.min(latheBlank.length * 0.45, latheBlank.zClamp - zMin))
+        : 16;
       const jawMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 });
       for (let j = 0; j < 3; j++) {
         const ang = (j * 2 * Math.PI) / 3;
-        const jaw = new THREE.Mesh(new THREE.BoxGeometry(16, 8, r0 * 0.55), jawMat);
-        jaw.position.set(zMin + 6, Math.sin(ang) * (r0 + r0 * 0.22), Math.cos(ang) * (r0 + r0 * 0.22));
+        const jaw = new THREE.Mesh(new THREE.BoxGeometry(clampLen, Math.max(6, r0 * 0.28), r0 * 0.52), jawMat);
+        jaw.position.set(zMin + clampLen / 2 - 0.5, Math.sin(ang) * (r0 + r0 * 0.24), Math.cos(ang) * (r0 + r0 * 0.24));
         jaw.rotation.x = -ang;
         stockGroup.add(jaw);
       }
 
       gridHelper.position.set(zMin + latheBlank.length / 2, 0, -r0 * 1.6);
       camCtrl.target.set(zMin + latheBlank.length * 0.55, 0, 0);
-      camCtrl.theta = -Math.PI * 0.42;
-      camCtrl.phi = Math.PI * 0.38;
+      camCtrl.theta = -Math.PI * 0.38;
+      camCtrl.phi = Math.PI * 0.35;
       camCtrl.radius = Math.max(latheBlank.length, latheBlank.diameter) * 1.85;
       camCtrl.updateCamera();
 
       latheStockMesh = new THREE.Mesh(
         new THREE.BufferGeometry(),
-        new THREE.MeshStandardMaterial({ color: 0x7dd3fc, vertexColors: true, metalness: 0.55, roughness: 0.32, side: THREE.DoubleSide })
+        new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.48, roughness: 0.34, side: THREE.FrontSide })
       );
       stockGroup.add(latheStockMesh);
       stockDirty = true;
@@ -1824,61 +2008,203 @@ G0 Z30 M30`
     function flushLatheGeometry() {
       if (!latheStockMesh || !stockDirty) return;
       const cutaway = Boolean(container.querySelector('#chkLatheCutaway')?.checked);
-      const maxPhi = cutaway ? Math.PI * 1.55 : Math.PI * 2;
-      const segPhi = cutaway ? 42 : 52;
+      const maxPhi = cutaway ? Math.PI * 1.5 : Math.PI * 2;
+      const segPhi = cutaway ? 42 : 56;
 
       const zMin = latheBlank.zFront - latheBlank.length;
       const zLen = latheBlank.length;
 
-      // Budujemy zamknięty przekrój południkowy (zewnętrzny profil od lewa do prawa + powrót profilem wewnętrznym otworu od prawa do lewa!)
-      const prof = [];
-      for (let i = 0; i <= NZ_LATHE; i++) {
-        if (latheOuterR[i] > latheInnerR[i] + 0.02) {
-          prof.push({ z: zMin + (i / NZ_LATHE) * zLen, r: latheOuterR[i], cut: latheCutMask[i] });
-        }
+      const sinT = new Float32Array(segPhi + 1);
+      const cosT = new Float32Array(segPhi + 1);
+      for (let s = 0; s <= segPhi; s++) {
+        const a = (s / segPhi) * maxPhi;
+        sinT[s] = Math.sin(a);
+        cosT[s] = Math.cos(a);
       }
-      for (let i = NZ_LATHE; i >= 0; i--) {
-        if (latheOuterR[i] > latheInnerR[i] + 0.02) {
-          prof.push({ z: zMin + (i / NZ_LATHE) * zLen, r: latheInnerR[i], cut: latheInnerR[i] > 0.05 ? 1 : 0 });
-        }
+
+      // Wstępne wyliczenie rozmiaru buforów dla szybkiej budowy siatki z ostrymi normalnymi (brak zaokrąglania krawędzi 90°!)
+      const posArr = [];
+      const normArr = [];
+      const colArr = [];
+
+      function pushTri(ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz, cr, cg, cb) {
+        posArr.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+        normArr.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+        colArr.push(cr, cg, cb, cr, cg, cb, cr, cg, cb);
       }
-      if (prof.length > 2) prof.push({ ...prof[0] });
 
-      const pLen = prof.length;
-      const verts = new Float32Array(pLen * (segPhi + 1) * 3);
-      const cols = new Float32Array(pLen * (segPhi + 1) * 3);
-      const indices = [];
+      function pushQuadFlat(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz, cr, cg, cb) {
+        pushTri(ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz, cr, cg, cb);
+        pushTri(ax, ay, az, cx, cy, cz, dx, dy, dz, nx, ny, nz, cr, cg, cb);
+      }
 
-      for (let ip = 0; ip < pLen; ip++) {
-        const { z, r, cut } = prof[ip];
-        for (let is = 0; is <= segPhi; is++) {
-          const ang = (is / segPhi) * maxPhi;
-          const idx = ip * (segPhi + 1) + is;
-          verts[idx * 3] = z;
-          verts[idx * 3 + 1] = r * Math.sin(ang);
-          verts[idx * 3 + 2] = r * Math.cos(ang);
-          if (cut) {
-            cols[idx * 3] = 0.58; cols[idx * 3 + 1] = 0.82; cols[idx * 3 + 2] = 0.96;
-          } else {
-            cols[idx * 3] = 0.30; cols[idx * 3 + 1] = 0.37; cols[idx * 3 + 2] = 0.47;
+      const dzSlice = zLen / NZ_LATHE;
+
+      // 1. Pobocznica zewnętrzna oraz pobocznica otworu wewnętrznego (z dokładną normalną stożka/walca na każdym plastrze!)
+      for (let i = 0; i < NZ_LATHE; i++) {
+        const z0 = zMin + i * dzSlice;
+        const z1 = z0 + dzSlice;
+        const ro0 = latheOuterR[i];
+        const ro1 = latheOuterR[i + 1];
+        const ri0 = Math.min(ro0, latheInnerR[i]);
+        const ri1 = Math.min(ro1, latheInnerR[i + 1]);
+
+        if (ro0 <= ri0 + 0.01 && ro1 <= ri1 + 0.01) continue;
+
+        // Kolor zewnętrzny (surowa stal vs skrawany jasny metal)
+        const isCutOut = latheCutMask[i] || latheCutMask[i + 1];
+        const ocr = isCutOut ? 0.56 : 0.30;
+        const ocg = isCutOut ? 0.80 : 0.37;
+        const ocb = isCutOut ? 0.94 : 0.47;
+
+        const dro = ro1 - ro0;
+        const slopeLenO = Math.hypot(dzSlice, dro) || 1;
+        const nxOut = -dro / slopeLenO;
+        const nrOut = dzSlice / slopeLenO;
+
+        for (let s = 0; s < segPhi; s++) {
+          const s0 = sinT[s], c0 = cosT[s];
+          const s1 = sinT[s + 1], c1 = cosT[s + 1];
+          const sm = (s0 + s1) * 0.5, cm = (c0 + c1) * 0.5;
+          pushQuadFlat(
+            z0, ro0 * s0, ro0 * c0,
+            z1, ro1 * s0, ro1 * c0,
+            z1, ro1 * s1, ro1 * c1,
+            z0, ro0 * s1, ro0 * c1,
+            nxOut, nrOut * sm, nrOut * cm,
+            ocr, ocg, ocb
+          );
+        }
+
+        // Pobocznica otworu wewnętrznego (jeśli wywiercono lub półfabrykat to rura PIPE)
+        if (ri0 > 0.02 || ri1 > 0.02) {
+          const isCutIn = latheInnerCutMask[i] || latheInnerCutMask[i + 1];
+          const icr = isCutIn ? 0.48 : 0.25;
+          const icg = isCutIn ? 0.72 : 0.32;
+          const icb = isCutIn ? 0.88 : 0.42;
+
+          const dri = ri1 - ri0;
+          const slopeLenI = Math.hypot(dzSlice, dri) || 1;
+          const nxIn = dri / slopeLenI;
+          const nrIn = -dzSlice / slopeLenI;
+
+          for (let s = 0; s < segPhi; s++) {
+            const s0 = sinT[s], c0 = cosT[s];
+            const s1 = sinT[s + 1], c1 = cosT[s + 1];
+            const sm = (s0 + s1) * 0.5, cm = (c0 + c1) * 0.5;
+            pushQuadFlat(
+              z0, ri0 * s0, ri0 * c0,
+              z0, ri0 * s1, ri0 * c1,
+              z1, ri1 * s1, ri1 * c1,
+              z1, ri1 * s0, ri1 * c0,
+              nxIn, -nrIn * (-sm), -nrIn * (-cm),
+              icr, icg, icb
+            );
           }
         }
       }
-      for (let ip = 0; ip < pLen - 1; ip++) {
-        for (let is = 0; is < segPhi; is++) {
-          const a = ip * (segPhi + 1) + is;
-          const b = a + 1;
-          const c = a + (segPhi + 1);
-          const d = c + 1;
-          indices.push(a, c, d, a, d, b);
+
+      // Popraw wektor normalny wewnętrznej ścianki otworu (skierowany do osi 0,0)
+      // (powyżej -nrIn*(-sm) == nrIn*sm, a nrIn < 0 -> skierowany dokładnie do środka osi!)
+
+      // 2. Płaskie czoło prawe (przy z = zFront, ostra normalna +X = [1, 0, 0])
+      // Szukamy ostatniego plastra od prawej, w którym pozostał materiał (gdy splanowano czoło do X=0, czoło cofa się do z=0!)
+      let idxFront = NZ_LATHE;
+      while (idxFront > 0 && latheOuterR[idxFront] <= latheInnerR[idxFront] + 0.02) {
+        idxFront--;
+      }
+      if (idxFront > 0) {
+        const zF = zMin + idxFront * dzSlice;
+        const roF = latheOuterR[idxFront];
+        const riF = Math.min(roF, latheInnerR[idxFront]);
+        if (roF > riF + 0.01) {
+          const faced = idxFront < NZ_LATHE || latheCutMask[idxFront];
+          const fcr = faced ? 0.54 : 0.30;
+          const fcg = faced ? 0.78 : 0.37;
+          const fcb = faced ? 0.92 : 0.47;
+          for (let s = 0; s < segPhi; s++) {
+            const s0 = sinT[s], c0 = cosT[s];
+            const s1 = sinT[s + 1], c1 = cosT[s + 1];
+            pushQuadFlat(
+              zF, riF * s0, riF * c0,
+              zF, riF * s1, riF * c1,
+              zF, roF * s1, roF * c1,
+              zF, roF * s0, roF * c0,
+              1, 0, 0,
+              fcr, fcg, fcb
+            );
+          }
+        }
+      }
+
+      // 3. Płaska ścianka tylna (przy z = zMin, ostra normalna -X = [-1, 0, 0])
+      const roB = latheOuterR[0];
+      const riB = Math.min(roB, latheInnerR[0]);
+      if (roB > riB + 0.01) {
+        for (let s = 0; s < segPhi; s++) {
+          const s0 = sinT[s], c0 = cosT[s];
+          const s1 = sinT[s + 1], c1 = cosT[s + 1];
+          pushQuadFlat(
+            zMin, riB * s0, riB * c0,
+            zMin, roB * s0, roB * c0,
+            zMin, roB * s1, roB * c1,
+            zMin, riB * s1, riB * c1,
+            -1, 0, 0,
+            0.26, 0.33, 0.42
+          );
+        }
+      }
+
+      // 4. DWIE LITE PŁASZCZYZNY PRZEKROJU WZDŁUŻNEGO (gdy włączony Przekrój 270°!)
+      // Domykają bryłę w pełny metalowy przekrój z subtelnym kreskowaniem technicznym CAD!
+      if (cutaway) {
+        const sEnd = sinT[segPhi];
+        const cEnd = cosT[segPhi];
+        // Normalna ścianki ang=0 to (0, -1, 0); normalna ścianki ang=maxPhi to (0, cos(maxPhi), -sin(maxPhi))
+        const n2y = cEnd;
+        const n2z = -sEnd;
+
+        for (let i = 0; i < idxFront; i++) {
+          const z0 = zMin + i * dzSlice;
+          const z1 = z0 + dzSlice;
+          const ro0 = latheOuterR[i];
+          const ro1 = latheOuterR[i + 1];
+          const ri0 = Math.min(ro0, latheInnerR[i]);
+          const ri1 = Math.min(ro1, latheInnerR[i + 1]);
+          if (ro0 <= ri0 + 0.01 && ro1 <= ri1 + 0.01) continue;
+
+          // Subtelny prążek przekrojowy co 3 plastry (jak kreskowanie przekroju w NX CAM / SinuTrain!)
+          const stripe = (Math.floor(i / 3) % 2 === 0) ? 0.0 : 0.045;
+          const scr = 0.38 + stripe;
+          const scg = 0.52 + stripe;
+          const scb = 0.66 + stripe;
+
+          // Ścianka przekroju A (ang = 0 -> y = 0, z = r, normalna [0, -1, 0])
+          pushQuadFlat(
+            z0, 0, ri0,
+            z1, 0, ri1,
+            z1, 0, ro1,
+            z0, 0, ro0,
+            0, -1, 0,
+            scr, scg, scb
+          );
+
+          // Ścianka przekroju B (ang = maxPhi -> y = r*sEnd, z = r*cEnd, normalna [0, cEnd, -sEnd])
+          pushQuadFlat(
+            z0, ri0 * sEnd, ri0 * cEnd,
+            z0, ro0 * sEnd, ro0 * cEnd,
+            z1, ro1 * sEnd, ro1 * cEnd,
+            z1, ri1 * sEnd, ri1 * cEnd,
+            0, n2y, n2z,
+            scr * 0.92, scg * 0.92, scb * 0.92
+          );
         }
       }
 
       const g = new THREE.BufferGeometry();
-      g.setIndex(indices);
-      g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-      g.computeVertexNormals();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
       latheStockMesh.geometry.dispose();
       latheStockMesh.geometry = g;
       stockDirty = false;
@@ -1956,19 +2282,34 @@ G0 Z30 M30`
 
     function applyToolAtPoint(x, y, z, tool, isRapid, lineNo) {
       if (machineMode === 'mill') {
-        const { lx, ly, ox, oy, oz } = millBlank;
+        const { lx, ly, ox, oy, oz, shape } = millBlank;
         const r = Math.max(0.8, tool.diameter / 2);
-        const ixMin = Math.max(0, Math.floor(((x - r - ox) / lx) * NX));
-        const ixMax = Math.min(NX, Math.ceil(((x + r - ox) / lx) * NX));
-        const iyMin = Math.max(0, Math.floor(((y - r - oy) / ly) * NY));
-        const iyMax = Math.min(NY, Math.ceil(((y + r - oy) / ly) * NY));
+        let ixMin, ixMax, iyMin, iyMax;
+        if (shape === 'cylinder') {
+          const cx = ox + lx / 2, cy = oy + ly / 2, R = Math.max(1, lx / 2);
+          const dx0 = (x - r) - cx, dx1 = (x + r) - cx;
+          const dy0 = (y - r) - cy, dy1 = (y + r) - cy;
+          const u0 = dx0 < 0 ? (dx0 * 1.43) / R : dx0 / R;
+          const u1 = dx1 > 0 ? (dx1 * 1.43) / R : dx1 / R;
+          const v0 = dy0 < 0 ? (dy0 * 1.43) / R : dy0 / R;
+          const v1 = dy1 > 0 ? (dy1 * 1.43) / R : dy1 / R;
+          ixMin = Math.max(0, Math.floor(((u0 + 1) * 0.5) * NX) - 1);
+          ixMax = Math.min(NX, Math.ceil(((u1 + 1) * 0.5) * NX) + 1);
+          iyMin = Math.max(0, Math.floor(((v0 + 1) * 0.5) * NY) - 1);
+          iyMax = Math.min(NY, Math.ceil(((v1 + 1) * 0.5) * NY) + 1);
+        } else {
+          ixMin = Math.max(0, Math.floor(((x - r - ox) / lx) * NX));
+          ixMax = Math.min(NX, Math.ceil(((x + r - ox) / lx) * NX));
+          iyMin = Math.max(0, Math.floor(((y - r - oy) / ly) * NY));
+          iyMax = Math.min(NY, Math.ceil(((y + r - oy) / ly) * NY));
+        }
 
         for (let iy = iyMin; iy <= iyMax; iy++) {
-          const gy = oy + (iy / NY) * ly;
-          const dy = gy - y;
           for (let ix = ixMin; ix <= ixMax; ix++) {
-            const gx = ox + (ix / NX) * lx;
-            const dist = Math.hypot(gx - x, dy);
+            const idx = iy * (NX + 1) + ix;
+            const gx = millVertX[idx];
+            const gy = millVertY[idx];
+            const dist = Math.hypot(gx - x, gy - y);
             if (dist <= r) {
               // Profil wierzchołka narzędzia (płaski, kulisty, torusowy lub stożkowy fazownika/wiertła!)
               let cutZ = z;
@@ -2011,14 +2352,31 @@ G0 Z30 M30`
         if (tool.kind === 'drill') {
           const drillR = Math.max(1, tool.diameter / 2);
           const izTip = Math.max(0, Math.floor(((z - zMin) / zLen) * NZ_LATHE));
-          for (let iz = izTip; iz <= NZ_LATHE; iz++) {
+            for (let iz = izTip; iz <= NZ_LATHE; iz++) {
             const gz = zMin + (iz / NZ_LATHE) * zLen;
             if (gz >= z && gz <= latheBlank.zFront + 1) {
               const coneR = Math.min(drillR, (gz - z) * 1.65);
               if (coneR > latheInnerR[iz]) {
                 latheInnerR[iz] = Math.min(latheOuterR[iz] - 0.1, coneR);
+                latheInnerCutMask[iz] = 1;
                 stockDirty = true;
               }
+            }
+          }
+        } else if (tool.kind === 'lathe_bore') {
+          // Wytaczanie wewnętrzne w otworze / rurze (powiększa promień wewnętrzny latheInnerR!)
+          const rBore = Math.max(0, x);
+          for (let iz = izMin; iz <= izMax; iz++) {
+            const gzCell = zMin + (iz / NZ_LATHE) * zLen;
+            if (gzCell < zLo - 1e-6 || gzCell > zHi + 1e-6) continue;
+            if (rBore > latheInnerR[iz] + 0.02) {
+              if (isRapid && rBore - latheInnerR[iz] > 0.45 && !collisionReportedLines.has(lineNo)) {
+                collisionReportedLines.add(lineNo);
+                appendLiveCollisionAlarm(lineNo, `KOLIZJA G0 wytaczaka w otworze na średnicy Ø${(rBore * 2).toFixed(1)} mm!`);
+              }
+              latheInnerR[iz] = Math.min(latheOuterR[iz], rBore);
+              latheInnerCutMask[iz] = 1;
+              stockDirty = true;
             }
           }
         } else {
@@ -2149,6 +2507,19 @@ G0 Z30 M30`
 
     function compileAndStart(instantFinish = false) {
       readBlankFromInputs();
+      // Jeśli program G-code posiada dyrektywę Sinumerika WORKPIECE(...), zsynchronizuj półfabrykat 3D!
+      const wpSpec = parseWorkpieceFromCode(codeInput.value);
+      if (wpSpec) {
+        if (wpSpec.targetMode && wpSpec.targetMode !== machineMode) {
+          machineMode = wpSpec.targetMode;
+          container.querySelectorAll('#simModeSeg .seg-btn').forEach((b) => {
+            b.classList.toggle('active', b.getAttribute('data-mode') === machineMode);
+          });
+        }
+        if (wpSpec.millBlank) millBlank = { ...wpSpec.millBlank };
+        if (wpSpec.latheBlank) latheBlank = { ...wpSpec.latheBlank };
+        renderBlankControls();
+      }
       collisionReportedLines.clear();
       if (machineMode === 'mill') buildMillStock();
       else buildLatheStock();
@@ -2235,6 +2606,7 @@ G0 Z30 M30`
         chosen = DEMO_PROGRAMS.find((d) => d.id === val);
       }
       if (!chosen) return;
+      updateUserProgramActionButtons();
       machineMode = chosen.machineType || 'mill';
       container.querySelectorAll('#simModeSeg .seg-btn').forEach((b) => {
         b.classList.toggle('active', b.getAttribute('data-mode') === machineMode);
@@ -2290,6 +2662,55 @@ G0 Z30 M30`
       flushLatheGeometry();
     });
 
+    // 1. Tworzenie nowego pustego programu z nagłówkiem WORKPIECE
+    container.querySelector('#btnNewSimProg').addEventListener('click', () => {
+      readBlankFromInputs();
+      if (machineMode === 'mill') {
+        const zTop = millBlank.oz + millBlank.lz;
+        const wpLine = millBlank.shape === 'cylinder'
+          ? `WORKPIECE(,,,"CYLINDER",64,${zTop},${millBlank.oz},-80,${millBlank.lx})`
+          : `WORKPIECE(,,,"BOX",112,${zTop},${millBlank.oz},-80,${millBlank.ox},${millBlank.oy},${millBlank.ox + millBlank.lx},${millBlank.oy + millBlank.ly})`;
+        codeInput.value = [
+          `; Nowy program frezarski Sinumerik`,
+          wpLine,
+          `G17 G90 G54 G71`,
+          `T="FREZ_12" D1`,
+          `M6`,
+          `S3200 M3 M8`,
+          `G0 X0 Y0 Z15`,
+          `; --- Wpisz sciezke ponizej ---`,
+          `G1 Z-3 F250`,
+          `G1 X30 F600`,
+          `G0 Z25 M5 M9`,
+          `M30`
+        ].join('\n');
+      } else {
+        const zMin = latheBlank.zFront - latheBlank.length;
+        const zClamp = zMin + 16;
+        const wpLine = (latheBlank.innerDiameter || 0) > 0
+          ? `WORKPIECE(,,,"PIPE",320,${latheBlank.zFront},${zMin},${zClamp},${latheBlank.diameter},${latheBlank.innerDiameter})`
+          : `WORKPIECE(,,,"CYLINDER",192,${latheBlank.zFront},${zMin},${zClamp},${latheBlank.diameter})`;
+        codeInput.value = [
+          `; Nowy program tokarski Sinumerik`,
+          wpLine,
+          `G18 G90 G95 G54 DIAMON`,
+          `T="ROUGHING_T80" D1`,
+          `G96 S200 LIMS=2800 M4 M8`,
+          `G0 X${latheBlank.diameter + 4} Z2`,
+          `G1 Z0 F0.18`,
+          `G1 X-1.6 ; planowanie czola`,
+          `G0 Z3`,
+          `G0 X${latheBlank.diameter + 20} Z30 M5 M9`,
+          `M30`
+        ].join('\n');
+      }
+      presetSel.value = '';
+      updateUserProgramActionButtons();
+      compileAndStart(false);
+      if (window.CNCApp?.toast) window.CNCApp.toast('Utworzono nowy szablon programu z instrukcją WORKPIECE!');
+    });
+
+    // 2. Zapisywanie nowego własnego programu do biblioteki
     container.querySelector('#btnSaveSimProg').addEventListener('click', () => {
       const name = prompt('Podaj nazwę programu G-code do zapisania w Twojej bibliotece:', `Mój program ${machineMode === 'lathe' ? 'tokarski' : 'frezarski'}`);
       if (!name || !name.trim()) return;
@@ -2307,7 +2728,271 @@ G0 Z30 M30`
       });
       populatePresets();
       presetSel.value = `user:${newProg.id}`;
-      if (window.CNCApp && window.CNCApp.toast) window.CNCApp.toast('Zapisano program G-code i zakolejkowano synchronizację!');
+      updateUserProgramActionButtons();
+      if (window.CNCApp?.toast) window.CNCApp.toast('Dodano program do Twojej biblioteki!');
+    });
+
+    // 3. Nadpisywanie wybranego własnego programu
+    container.querySelector('#btnOverwriteSimProg').addEventListener('click', () => {
+      const val = String(presetSel.value || '');
+      if (!val.startsWith('user:')) return;
+      const uid = val.slice(5);
+      readBlankFromInputs();
+      window.CNCState.update((s) => {
+        const idx = (s.savedPrograms || []).findIndex((p) => p.id === uid);
+        if (idx >= 0) {
+          s.savedPrograms[idx] = {
+            ...s.savedPrograms[idx],
+            machineType: machineMode,
+            blank: machineMode === 'mill' ? { ...millBlank } : { ...latheBlank },
+            code: codeInput.value,
+            updatedAt: new Date().toISOString()
+          };
+        }
+      });
+      if (window.CNCApp?.toast) window.CNCApp.toast('Zaktualizowano (nadpisano) zapisany program!');
+    });
+
+    // 4. Usuwanie wybranego własnego programu z biblioteki
+    container.querySelector('#btnDeleteSimProg').addEventListener('click', () => {
+      const val = String(presetSel.value || '');
+      if (!val.startsWith('user:')) return;
+      const uid = val.slice(5);
+      const existing = (window.CNCState.get().savedPrograms || []).find((p) => p.id === uid);
+      if (!confirm(`Usunąć zapisany program „${existing?.name || uid}” z Twojej biblioteki?`)) return;
+      window.CNCState.update((s) => {
+        s.savedPrograms = (s.savedPrograms || []).filter((p) => p.id !== uid);
+      });
+      populatePresets();
+      presetSel.value = DEMO_PROGRAMS[0].id;
+      presetSel.dispatchEvent(new Event('change'));
+      if (window.CNCApp?.toast) window.CNCApp.toast('Usunięto program z biblioteki.');
+    });
+
+    // 5. OKIENKO GENERATORA PÓŁFABRYKATU SINUMERIK OPERATE: BLANK / WORKPIECE(...)
+    container.querySelector('#btnOpenBlankGen').addEventListener('click', () => {
+      readBlankFromInputs();
+      const modal = document.getElementById('appModal');
+      const box = document.getElementById('appModalContent');
+      if (!modal || !box) return;
+
+      let wpType = machineMode === 'mill'
+        ? (millBlank.shape === 'cylinder' ? 'MILL_CYL' : (Math.abs(millBlank.ox + millBlank.lx / 2) < 0.01 && Math.abs(millBlank.oy + millBlank.ly / 2) < 0.01 ? 'MILL_RECT' : 'MILL_BOX'))
+        : ((latheBlank.innerDiameter || 0) > 0 ? 'LATHE_PIPE' : 'LATHE_CYL');
+
+      function renderWpModal() {
+        const zTopM = millBlank.oz + millBlank.lz;
+        const zBotM = millBlank.oz;
+        const zMinL = latheBlank.zFront - latheBlank.length;
+        const zClampL = Number.isFinite(latheBlank.zClamp) ? latheBlank.zClamp : (zMinL + 16);
+
+        box.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+            <h2 style="margin:0; font-size:1.18rem;">📦 Generator Półfabrykatu Sinumerik (Blank / WORKPIECE)</h2>
+            <button class="btn btn-sm" onclick="CNCApp.closeModal()">✕</button>
+          </div>
+          <p style="font-size:0.83rem; color:var(--text-muted); margin-top:0;">
+            Tak jak w oknie <strong>Various → Blank (Półfabrykat)</strong> w SinuTrain / Sinumerik Operate: wybierz kształt surowca, podaj wymiary od punktu zerowego <code>G54</code> i wstaw gotową instrukcję <code>WORKPIECE(...)</code> na początek programu.
+          </p>
+
+          <div class="form-group" style="margin-bottom:0.85rem;">
+            <label class="form-label">Typ bryły półfabrykatu (Data for blank)</label>
+            <select id="wpShapeSelect" class="form-select">
+              <optgroup label="🟦 Frezarka (G17)">
+                <option value="MILL_BOX" ${wpType === 'MILL_BOX' ? 'selected' : ''}>Prostopadłościan z narożnika — Block (X0, Y0 → X1, Y1)</option>
+                <option value="MILL_RECT" ${wpType === 'MILL_RECT' ? 'selected' : ''}>Prostopadłościan wycentrowany na X0=0, Y0=0 — Block centered (W × L)</option>
+                <option value="MILL_CYL" ${wpType === 'MILL_CYL' ? 'selected' : ''}>Walec / Krążek na stole frezarki — Cylinder (ØXA)</option>
+              </optgroup>
+              <optgroup label="🔄 Tokarka CNC (G18)">
+                <option value="LATHE_CYL" ${wpType === 'LATHE_CYL' ? 'selected' : ''}>Wałek pełny w uchwycie 3-szczękowym — Cylinder (ØXA)</option>
+                <option value="LATHE_PIPE" ${wpType === 'LATHE_PIPE' ? 'selected' : ''}>Rura / Tuleja drążona z otworem — Pipe (ØXA / otwór ØXI)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div id="wpFieldsHost" class="grid-3" style="gap:0.7rem; margin-bottom:0.9rem;">
+            ${wpType === 'MILL_BOX' ? `
+              <div class="form-group"><label class="form-label">X0 (lewy narożnik)</label><input type="number" id="wpX0" class="form-input form-mono" value="${millBlank.ox}" /></div>
+              <div class="form-group"><label class="form-label">Y0 (przedni narożnik)</label><input type="number" id="wpY0" class="form-input form-mono" value="${millBlank.oy}" /></div>
+              <div class="form-group"><label class="form-label">ZA (górna płaszcz. Z)</label><input type="number" id="wpZA" class="form-input form-mono" value="${zTopM}" /></div>
+              <div class="form-group"><label class="form-label">X1 (prawy narożnik)</label><input type="number" id="wpX1" class="form-input form-mono" value="${millBlank.ox + millBlank.lx}" /></div>
+              <div class="form-group"><label class="form-label">Y1 (tylny narożnik)</label><input type="number" id="wpY1" class="form-input form-mono" value="${millBlank.oy + millBlank.ly}" /></div>
+              <div class="form-group"><label class="form-label">ZI (dolna płaszcz. Z)</label><input type="number" id="wpZI" class="form-input form-mono" value="${zBotM}" /></div>
+            ` : wpType === 'MILL_RECT' ? `
+              <div class="form-group"><label class="form-label">Szerokość W (oś X) [mm]</label><input type="number" id="wpW" class="form-input form-mono" value="${millBlank.lx}" /></div>
+              <div class="form-group"><label class="form-label">Długość L (oś Y) [mm]</label><input type="number" id="wpL" class="form-input form-mono" value="${millBlank.ly}" /></div>
+              <div class="form-group"><label class="form-label">ZA (góra Z) [mm]</label><input type="number" id="wpZA" class="form-input form-mono" value="${zTopM}" /></div>
+              <div class="form-group"><label class="form-label">ZI (spód kostki Z) [mm]</label><input type="number" id="wpZI" class="form-input form-mono" value="${zBotM}" /></div>
+            ` : wpType === 'MILL_CYL' ? `
+              <div class="form-group"><label class="form-label">Średnica krążka ØXA [mm]</label><input type="number" id="wpXA" class="form-input form-mono" value="${millBlank.lx}" /></div>
+              <div class="form-group"><label class="form-label">ZA (góra Z) [mm]</label><input type="number" id="wpZA" class="form-input form-mono" value="${zTopM}" /></div>
+              <div class="form-group"><label class="form-label">ZI (spód Z) [mm]</label><input type="number" id="wpZI" class="form-input form-mono" value="${zBotM}" /></div>
+            ` : wpType === 'LATHE_CYL' ? `
+              <div class="form-group"><label class="form-label">Średnica wałka ØXA [mm]</label><input type="number" id="wpXA" class="form-input form-mono" value="${latheBlank.diameter}" /></div>
+              <div class="form-group"><label class="form-label">ZA (naddatek czoła Z+)</label><input type="number" id="wpZA" class="form-input form-mono" value="${latheBlank.zFront}" /></div>
+              <div class="form-group"><label class="form-label">ZI (koniec wałka Z-)</label><input type="number" id="wpZI" class="form-input form-mono" value="${zMinL}" /></div>
+              <div class="form-group"><label class="form-label">ZB (krawędź szczęk Z-)</label><input type="number" id="wpZB" class="form-input form-mono" value="${zClampL}" /></div>
+            ` : `
+              <div class="form-group"><label class="form-label">Średn. zewn. rury ØXA [mm]</label><input type="number" id="wpXA" class="form-input form-mono" value="${latheBlank.diameter}" /></div>
+              <div class="form-group"><label class="form-label">Średn. otworu ØXI [mm]</label><input type="number" id="wpXI" class="form-input form-mono" value="${latheBlank.innerDiameter || Math.round(latheBlank.diameter * 0.45)}" /></div>
+              <div class="form-group"><label class="form-label">ZA (czoło Z+)</label><input type="number" id="wpZA" class="form-input form-mono" value="${latheBlank.zFront}" /></div>
+              <div class="form-group"><label class="form-label">ZI (koniec rury Z-)</label><input type="number" id="wpZI" class="form-input form-mono" value="${zMinL}" /></div>
+              <div class="form-group"><label class="form-label">ZB (krawędź szczęk Z-)</label><input type="number" id="wpZB" class="form-input form-mono" value="${zClampL}" /></div>
+            `}
+          </div>
+
+          <div style="background:var(--bg-code); color:var(--text-code); border:1px solid var(--border-code); padding:0.65rem 0.85rem; border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:0.82rem; margin-bottom:0.95rem;">
+            Podgląd bloku NC: <strong id="wpPreviewCode" style="color:var(--accent-primary);"></strong>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
+            <button class="btn" onclick="CNCApp.closeModal()">Anuluj</button>
+            <button class="btn btn-primary" id="btnApplyWorkpiece">✓ Zastosuj bryłę i wstaw WORKPIECE do kodu</button>
+          </div>
+        `;
+
+        const computeWpCmd = () => {
+          const za = Number(box.querySelector('#wpZA')?.value) || 0;
+          const zi = Number(box.querySelector('#wpZI')?.value) || -30;
+          if (wpType === 'MILL_BOX') {
+            const x0 = Number(box.querySelector('#wpX0')?.value) || 0;
+            const y0 = Number(box.querySelector('#wpY0')?.value) || 0;
+            const x1 = Number(box.querySelector('#wpX1')?.value) || 100;
+            const y1 = Number(box.querySelector('#wpY1')?.value) || 80;
+            return `WORKPIECE(,,,"BOX",112,${za},${zi},-80,${x0},${y0},${x1},${y1})`;
+          }
+          if (wpType === 'MILL_RECT') {
+            const w = Math.max(10, Number(box.querySelector('#wpW')?.value) || 100);
+            const l = Math.max(10, Number(box.querySelector('#wpL')?.value) || 80);
+            return `WORKPIECE(,,,"RECTANGLE",64,${za},${zi},-80,${w},${l})`;
+          }
+          if (wpType === 'MILL_CYL') {
+            const xa = Math.max(10, Number(box.querySelector('#wpXA')?.value) || 100);
+            return `WORKPIECE(,,,"CYLINDER",64,${za},${zi},-80,${xa})`;
+          }
+          const xa = Math.max(10, Number(box.querySelector('#wpXA')?.value) || 56);
+          const zb = Number(box.querySelector('#wpZB')?.value) || (zi + 16);
+          if (wpType === 'LATHE_CYL') {
+            return `WORKPIECE(,,,"CYLINDER",192,${za},${zi},${zb},${xa})`;
+          }
+          const xi = Math.max(2, Math.min(xa - 2, Number(box.querySelector('#wpXI')?.value) || 24));
+          return `WORKPIECE(,,,"PIPE",320,${za},${zi},${zb},${xa},${xi})`;
+        };
+
+        const updatePrev = () => {
+          const prevEl = box.querySelector('#wpPreviewCode');
+          if (prevEl) prevEl.textContent = computeWpCmd();
+        };
+        updatePrev();
+
+        box.querySelector('#wpShapeSelect').addEventListener('change', (e) => {
+          wpType = e.target.value;
+          renderWpModal();
+        });
+        box.querySelectorAll('#wpFieldsHost input').forEach((inp) => inp.addEventListener('input', updatePrev));
+
+        box.querySelector('#btnApplyWorkpiece').addEventListener('click', () => {
+          const cmd = computeWpCmd();
+          const lines = codeInput.value.split(/\r?\n/);
+          const existingIdx = lines.findIndex((l) => /^\s*WORKPIECE\s*\(/i.test(l));
+          if (existingIdx >= 0) {
+            lines[existingIdx] = cmd;
+          } else {
+            // Wstaw tuż po początkowych komentarzach lub na samej górze
+            let insIdx = 0;
+            while (insIdx < lines.length && lines[insIdx].trim().startsWith(';')) insIdx++;
+            lines.splice(insIdx, 0, cmd);
+          }
+          codeInput.value = lines.join('\n');
+          window.CNCApp?.closeModal();
+          compileAndStart(false);
+          window.CNCApp?.toast('Zastosowano nową bryłę półfabrykatu WORKPIECE!');
+        });
+      }
+
+      renderWpModal();
+      modal.classList.add('open');
+    });
+
+    // 6. OKIENKO WYBORU I WSTAWIANIA NARZĘDZIA (JAK "SELECT TOOL" W SINUTRAIN)
+    container.querySelector('#btnOpenToolPicker').addEventListener('click', () => {
+      const modal = document.getElementById('appModal');
+      const box = document.getElementById('appModalContent');
+      if (!modal || !box) return;
+      const userTools = window.CNCState.get().toolLibrary || [];
+      const stdTools = machineMode === 'mill'
+        ? [
+            { cmd: 'T="FREZ_16" D1\nM6', desc: 'Frez walcowo-czołowy VHM Ø16 mm (90°)' },
+            { cmd: 'T="FREZ_10" D1\nM6', desc: 'Frez walcowo-czołowy VHM Ø10 mm (90°)' },
+            { cmd: 'T="FREZ_6" D1\nM6', desc: 'Frez walcowo-czołowy VHM Ø6 mm (kieszenie/rowki)' },
+            { cmd: 'T="KULA_8" D1\nM6', desc: 'Frez kulowy Ø8 mm (R4 — powierzchnie 3D)' },
+            { cmd: 'T="FAZOWNIK_16" D1\nM6', desc: 'Nawiertak / Fazownik 90° Ø16 mm (fazy i CYCLE60)' },
+            { cmd: 'T="WIERTLO_8.5" D1\nM6', desc: 'Wiertło kręte 118° Ø8.5 mm (np. pod gwint M10)' }
+          ]
+        : [
+            { cmd: 'T="ROUGHING_T80" D1', desc: 'Nóż zgrubny zewnętrzny CNMG 80° (r=0.8)' },
+            { cmd: 'T="FINISH_T35" D1', desc: 'Nóż wykańczający profilowy VNMG 35° (r=0.4)' },
+            { cmd: 'T="BORING_12" D1', desc: 'Wytaczak wewnętrzny do otworów i tulei (PIPE)' },
+            { cmd: 'T="GROOVE_3" D1', desc: 'Przecinak / nóż do rowków szerokość 3 mm' },
+            { cmd: 'T="THREAD_TOOL" D1', desc: 'Nóż do nacinania gwintów zewnętrznych (CYCLE97 / G33)' },
+            { cmd: 'T="WIERTLO_10" D1', desc: 'Wiertło osiowe Ø10 mm w głowicy (wiercenie w X=0)' }
+          ];
+
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+          <h2 style="margin:0; font-size:1.16rem;">🔧 Wybierz narzędzie do programu (Select Tool)</h2>
+          <button class="btn btn-sm" onclick="CNCApp.closeModal()">✕</button>
+        </div>
+        <p style="font-size:0.83rem; color:var(--text-muted); margin-top:0;">
+          Kliknij narzędzie z Twojego Magazynu lub ze standardowego zestawu SinuTrain, aby wstawić wywołanie <code>T="..." D1</code> w miejscu kursora w edytorze:
+        </p>
+
+        <div style="font-weight:700; font-size:0.84rem; margin-bottom:0.4rem; color:var(--accent-primary);">1. Twój własny Magazyn Narzędzi (${userTools.length}):</div>
+        <div style="display:flex; flex-direction:column; gap:0.35rem; margin-bottom:0.9rem;">
+          ${userTools.length === 0
+            ? `<div style="font-size:0.8rem; color:var(--text-muted);">Brak własnych narzędzi — możesz dodać je w dziale Kalkulatory → Własny Magazyn Narzędzi.</div>`
+            : userTools.map((ut, idx) => `
+                <button class="btn btn-sm" style="justify-content:space-between; text-align:left;" data-utidx="${idx}">
+                  <span class="form-mono"><strong>T${ut.pocket}: "${ut.name}"</strong></span>
+                  <span style="color:var(--text-muted);">Ø${ut.diameter} mm | R=${ut.cornerRadius || 0}</span>
+                </button>
+              `).join('')}
+        </div>
+
+        <div style="font-weight:700; font-size:0.84rem; margin-bottom:0.4rem; color:var(--accent-secondary);">2. Wzorcowe narzędzia symulatora (${machineMode === 'mill' ? 'Frezarka' : 'Tokarka'}):</div>
+        <div style="display:flex; flex-direction:column; gap:0.35rem; margin-bottom:0.85rem;">
+          ${stdTools.map((st, idx) => `
+            <button class="btn btn-sm" style="justify-content:space-between; text-align:left;" data-stidx="${idx}">
+              <code class="form-mono" style="color:var(--accent-primary);">${st.cmd.replace('\n', ' ')}</code>
+              <span style="color:var(--text-muted); font-size:0.78rem;">${st.desc}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+
+      const insertAtCursor = (snippet) => {
+        const start = codeInput.selectionStart ?? codeInput.value.length;
+        const end = codeInput.selectionEnd ?? start;
+        codeInput.value = codeInput.value.slice(0, start) + snippet + '\n' + codeInput.value.slice(end);
+        window.CNCApp?.closeModal();
+        compileAndStart(false);
+        window.CNCApp?.toast('Wstawiono narzędzie do programu!');
+      };
+
+      box.querySelectorAll('[data-utidx]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const ut = userTools[Number(b.getAttribute('data-utidx'))];
+          if (ut) insertAtCursor(machineMode === 'mill' ? `T="${ut.name}" D1\nM6` : `T="${ut.name}" D1`);
+        });
+      });
+      box.querySelectorAll('[data-stidx]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const st = stdTools[Number(b.getAttribute('data-stidx'))];
+          if (st) insertAtCursor(st.cmd);
+        });
+      });
+
+      modal.classList.add('open');
     });
 
     const onResize = () => {

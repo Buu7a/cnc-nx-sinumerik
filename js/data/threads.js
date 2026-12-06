@@ -929,18 +929,174 @@ window.CNCData = window.CNCData || {};
     }
   ];
 
+  const countFam = (code) => THREAD_LIST.filter((t) => t.family === code).length;
+
   const FAMILY_FILTERS = [
-    ['ALL', `Wszystkie gwinty (${THREAD_LIST.length})`],
-    ['M', 'M — Metryczny zwykły (M1–M68)'],
-    ['MF', 'MF — Drobnozwojny & KM (M3×0.35–M100×2)'],
-    ['G', 'G — Rurowy walcowy BSPP (1/16"–4")'],
-    ['R_NPT', 'R / NPT — Rurowe stożkowe (BSPT & NPT)'],
-    ['UNC', 'UNC — Calowy zwykły (#1–2")'],
-    ['UNF', 'UNF / UNEF — Calowy drobny (#0–1 1/2")'],
-    ['BSW', 'BSW / BSF — Calowy Whitwortha 55°'],
-    ['TR', 'Tr / ACME — Trapezowe śrub napędowych'],
-    ['SPEC', 'PG / Rd / S / VG — Pancerzowe, Okrągłe, Oporowe']
+    ['M', `🔩 M — Metryczne zwykłe, skok normatywny (${countFam('M')})`],
+    ['MF', `⚙️ MF / KM — Metryczne drobnozwojne (${countFam('MF')})`],
+    ['G', `🚰 G — Rurowe walcowe BSPP (${countFam('G')})`],
+    ['R_NPT', `📐 R / NPT — Rurowe stożkowe (${countFam('R_NPT')})`],
+    ['UNC', `🇺🇸 UNC — Calowe zwykłe (${countFam('UNC')})`],
+    ['UNF', `🔩 UNF / UNEF — Calowe drobnozwojne (${countFam('UNF')})`],
+    ['BSW', `🇬🇧 BSW / BSF — Calowe Whitwortha 55° (${countFam('BSW')})`],
+    ['TR', `🏗️ Tr / ACME — Trapezowe napędowe (${countFam('TR')})`],
+    ['SPEC', `⚡ PG / Rd / S / VG — Specjalne (${countFam('SPEC')})`],
+    ['ALL', `🔎 Wszystkie połączone (${THREAD_LIST.length})`]
   ];
+
+  // ========================================================================
+  // 4. RYSUNEK TECHNICZNY SVG: OBJAŚNIENIE WYMIARÓW ROZPISKI PRZEJAZDÓW
+  //    (Adaptuje się na żywo do: Wałek zewnętrzny vs Otwór wewnętrzny oraz
+  //     wszystkich motywów ciemnych i jasnego!)
+  // ========================================================================
+  function renderPassDiagramHtml(passRes, pc) {
+    const isExt = passRes.mode === 'ext';
+    const r1 = passRes.rows[0] || { deltaRad: 0.25, deltaDia: 0.5, deltaCompound: 0.29 };
+    const chamfer = (passRes.pitch * 1.1).toFixed(1);
+
+    return `
+      <div style="margin-bottom:0.95rem; background:var(--bg-surface-2); border:1px solid var(--border-strong); border-radius:var(--radius-sm); padding:0.8rem 0.9rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.6rem;">
+          <strong style="font-size:0.88rem;">📐 Legenda graficzna: Co oznacza każdy parametr i kolumna w rozpisce przejazdów? (${isExt ? 'Wałek zewnętrzny' : 'Otwór wewnętrzny — nakrętka'})</strong>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Wartości na rysunku aktualizują się na żywo dla wybranego gwintu</span>
+        </div>
+
+        <div class="grid-2" style="gap:0.85rem;">
+          <!-- RYSUNEK 1: PRZEKRÓJ ZARYSU BRUZDY, PŁYTKI I WEKTORÓW DOSUWU -->
+          <div style="background:var(--bg-input); border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:0.55rem;">
+            <div style="font-size:0.76rem; font-weight:700; color:var(--accent-primary); margin-bottom:0.3rem;">
+              1. Powiększenie bruzdy gwintu — różnica między Δap (promień), ΔØ (średnica) i Δs (sanki skośne ${passRes.compoundAngle}°)
+            </div>
+            <svg viewBox="0 0 470 235" style="width:100%; height:auto; display:block; font-family:var(--font-mono), monospace;">
+              <defs>
+                <marker id="arrPri" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent-primary)" />
+                </marker>
+                <marker id="arrSec" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent-secondary)" />
+                </marker>
+                <marker id="arrOk" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--color-success)" />
+                </marker>
+              </defs>
+
+              <!-- Korpus materiału z wyciętą bruzdą V i sąsiednim zwojem -->
+              <path d="M 35 72 L 95 72 L 150 172 L 166 172 L 221 72 L 265 72 L 320 172 L 336 172 L 385 72 L 415 72 L 415 208 L 35 208 Z"
+                    fill="rgba(var(--accent-primary-rgb), 0.11)" stroke="var(--text-muted)" stroke-width="1.8" />
+
+              <!-- Teoretyczny wierzchołek d nominalne (przerywany powyżej zatoczonego czopa) -->
+              <line x1="35" y1="60" x2="415" y2="60" stroke="var(--text-dim)" stroke-width="1.1" stroke-dasharray="5,4" />
+              <text x="40" y="54" fill="var(--text-dim)" font-size="9.5">Teoret. Ø nominalne d = ${passRes.dNom} mm</text>
+              <text x="275" y="69" fill="var(--accent-primary)" font-size="9.5" font-weight="700">${isExt ? 'Zatoczony wałek: Ø' + passRes.recTurnDia.toFixed(2) : 'Wytoczony otwór D1: Ø' + passRes.recTurnDia.toFixed(2)}</text>
+
+              <!-- Warstwy kolejnych przejazdów (#1, #2, #3 ... #N) wewnątrz bruzdy -->
+              <line x1="112" y1="102" x2="204" y2="102" stroke="var(--accent-primary)" stroke-width="1.2" stroke-dasharray="3,3" />
+              <line x1="126" y1="128" x2="190" y2="128" stroke="var(--accent-primary)" stroke-width="1.2" stroke-dasharray="3,3" />
+              <line x1="138" y1="150" x2="178" y2="150" stroke="var(--accent-primary)" stroke-width="1.2" stroke-dasharray="3,3" />
+              <text x="145" y="98" fill="var(--text-muted)" font-size="8.8">Przejazd #1</text>
+              <text x="145" y="124" fill="var(--text-muted)" font-size="8.8">Przejazd #2</text>
+              <text x="145" y="146" fill="var(--text-muted)" font-size="8.8">Przejazd #3...</text>
+
+              <!-- Płytka noża do gwintów wchodząca w zarys -->
+              <polygon points="158,171 124,22 192,22" fill="rgba(var(--accent-secondary-rgb), 0.24)" stroke="var(--accent-secondary)" stroke-width="2" />
+              <text x="134" y="38" fill="var(--accent-secondary)" font-size="9.5" font-weight="700">Nóż ${passRes.angle}°</text>
+
+              <!-- Wektor skośnego dosuwu sanek górnych Δs wzdłuż lewego boku zarysu! -->
+              <line x1="95" y1="62" x2="132" y2="129" stroke="var(--accent-secondary)" stroke-width="2.4" marker-end="url(#arrSec)" />
+              <text x="38" y="114" fill="var(--accent-secondary)" font-size="9.5" font-weight="700">Sanki ∠${passRes.compoundAngle}°</text>
+              <text x="38" y="126" fill="var(--accent-secondary)" font-size="9.2">Δs (#1=${r1.deltaCompound.toFixed(2)})</text>
+
+              <!-- Wymiar pojedynczego przejazdu Δap (na promień) vs ΔØ = 2·Δap -->
+              <line x1="228" y1="72" x2="228" y2="102" stroke="var(--accent-primary)" stroke-width="2" marker-start="url(#arrPri)" marker-end="url(#arrPri)" />
+              <text x="235" y="90" fill="var(--accent-primary)" font-size="9.5" font-weight="700">Δap (#1=${r1.deltaRad.toFixed(2)})</text>
+              <text x="235" y="101" fill="var(--text-muted)" font-size="8.6">ΔØ = 2·Δap (${r1.deltaDia.toFixed(2)})</text>
+
+              <!-- Pełna wysokość zarysu h3 (na stronę) oraz końcowe X dna -->
+              <line x1="428" y1="60" x2="428" y2="172" stroke="var(--color-success)" stroke-width="2" marker-start="url(#arrOk)" marker-end="url(#arrOk)" />
+              <line x1="166" y1="172" x2="434" y2="172" stroke="var(--color-success)" stroke-width="1" stroke-dasharray="4,3" />
+              <text x="342" y="166" fill="var(--color-success)" font-size="9.5" font-weight="700">h3 = ${passRes.actualRadialTravel.toFixed(3)} mm</text>
+              <text x="142" y="191" fill="var(--color-success)" font-size="10" font-weight="700">Dno gwintu CNC: X = ${passRes.finalXDia.toFixed(3)} mm</text>
+
+              <!-- Skok P między sąsiednimi bruzdami -->
+              <line x1="158" y1="222" x2="328" y2="222" stroke="var(--text-main)" stroke-width="1.6" marker-start="url(#arrPri)" marker-end="url(#arrPri)" />
+              <line x1="158" y1="172" x2="158" y2="227" stroke="var(--text-dim)" stroke-width="1" stroke-dasharray="2,2" />
+              <line x1="328" y1="172" x2="328" y2="227" stroke="var(--text-dim)" stroke-width="1" stroke-dasharray="2,2" />
+              <text x="200" y="218" fill="var(--text-main)" font-size="9.8" font-weight="700">Skok P = ${passRes.pitch} mm</text>
+            </svg>
+          </div>
+
+          <!-- RYSUNEK 2: UKŁAD OSI X / Z NA TOKARCE I CYKL PRZEJAZDU NOŻA -->
+          <div style="background:var(--bg-input); border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:0.55rem;">
+            <div style="font-size:0.76rem; font-weight:700; color:var(--accent-secondary); margin-bottom:0.3rem;">
+              2. Cykl przejazdu w osiach X / Z na tokarce (Z_start, Z_koniec, fazka i odjazd X)
+            </div>
+            <svg viewBox="0 0 470 235" style="width:100%; height:auto; display:block; font-family:var(--font-mono), monospace;">
+              <!-- Szczęki uchwytu tokarskiego po lewej -->
+              <rect x="18" y="42" width="28" height="154" rx="3" fill="var(--bg-surface-3)" stroke="var(--text-dim)" stroke-width="1.6" />
+              <rect x="46" y="54" width="16" height="28" fill="var(--text-dim)" />
+              <rect x="46" y="156" width="16" height="28" fill="var(--text-dim)" />
+
+              <!-- Oś obrotu wrzeciona (Z) -->
+              <line x1="12" y1="119" x2="455" y2="119" stroke="var(--text-dim)" stroke-width="1.1" stroke-dasharray="9,4,2,4" />
+              <text x="424" y="114" fill="var(--text-dim)" font-size="9.5">Oś Z</text>
+
+              ${isExt ? `
+                <!-- Wałek zewnętrzny z fazką wejściową i podcięciem wyjściowym -->
+                <polygon points="62,82 325,82 337,94 337,144 325,156 62,156"
+                         fill="rgba(var(--accent-primary-rgb), 0.13)" stroke="var(--text-main)" stroke-width="1.8" />
+                <!-- Ząbki nacinanego gwintu na górze wałka -->
+                <polyline points="135,82 143,90 151,82 159,90 167,82 175,90 183,82 191,90 199,82 207,90 215,82 223,90 231,82 239,90 247,82 255,90 263,82 271,90 279,82 287,90 295,82 303,90 311,82 319,90 325,82"
+                          fill="none" stroke="var(--color-success)" stroke-width="1.6" />
+
+                <!-- Prostokąt ścieżki cyklu przejazdu G33/G32 nad wałkiem -->
+                <!-- 1. Cięcie w lewo G33 -->
+                <line x1="388" y1="87" x2="135" y2="87" stroke="var(--accent-primary)" stroke-width="2.2" marker-end="url(#arrPri)" />
+                <!-- 2. Wycofanie w górę G0 X_odjazd -->
+                <line x1="135" y1="87" x2="135" y2="46" stroke="var(--accent-secondary)" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrSec)" />
+                <!-- 3. Powrót w prawo G0 Z_start -->
+                <line x1="135" y1="46" x2="388" y2="46" stroke="var(--accent-secondary)" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrSec)" />
+                <!-- 4. Dosuw na kolejny przejazd X_k -->
+                <line x1="388" y1="46" x2="388" y2="87" stroke="var(--color-success)" stroke-width="1.8" stroke-dasharray="3,3" marker-end="url(#arrOk)" />
+
+                <circle cx="388" cy="46" r="4" fill="var(--accent-secondary)" />
+                <text x="180" y="39" fill="var(--accent-secondary)" font-size="9.2" font-weight="700">3. Szybki powrót G0 X${passRes.retractX} → Z${pc.zStart}</text>
+                <text x="175" y="76" fill="var(--accent-primary)" font-size="9.5" font-weight="700">1. Nacinanie G33/G32 (F/K = ${passRes.pitch})</text>
+                <text x="72" y="66" fill="var(--accent-secondary)" font-size="8.8">2. Wycofaj X!</text>
+                <text x="394" y="69" fill="var(--color-success)" font-size="8.8">4. Dosuw X_k</text>
+                <text x="342" y="103" fill="var(--text-muted)" font-size="8.8">Fazka ${chamfer}×45°</text>
+              ` : `
+                <!-- Tuleja z otworem wewnętrznym pod nakrętkę -->
+                <rect x="62" y="48" width="275" height="34" fill="rgba(var(--accent-primary-rgb), 0.14)" stroke="var(--text-main)" stroke-width="1.7" />
+                <rect x="62" y="156" width="275" height="34" fill="rgba(var(--accent-primary-rgb), 0.14)" stroke="var(--text-main)" stroke-width="1.7" />
+                <!-- Ząbki gwintu wewnętrznego na górnej ściance otworu -->
+                <polyline points="135,82 143,74 151,82 159,74 167,82 175,74 183,82 191,74 199,82 207,74 215,82 223,74 231,82 239,74 247,82 255,74 263,82 271,74 279,82 287,74 295,82 303,74 311,82 319,74 325,82"
+                          fill="none" stroke="var(--color-success)" stroke-width="1.6" />
+
+                <!-- Ścieżka wytaczaka wewnątrz otworu (wchodzi głębiej na większe X, wycofuje w dół do osi na mniejsze X!) -->
+                <line x1="388" y1="77" x2="135" y2="77" stroke="var(--accent-primary)" stroke-width="2.2" marker-end="url(#arrPri)" />
+                <line x1="135" y1="77" x2="135" y2="106" stroke="var(--accent-secondary)" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrSec)" />
+                <line x1="135" y1="106" x2="388" y2="106" stroke="var(--accent-secondary)" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrSec)" />
+                <line x1="388" y1="106" x2="388" y2="77" stroke="var(--color-success)" stroke-width="1.8" stroke-dasharray="3,3" marker-end="url(#arrOk)" />
+
+                <text x="155" y="68" fill="var(--accent-primary)" font-size="9.2" font-weight="700">1. Wytaczak nacina w głąb ścianki (X rośnie do Ø${passRes.finalXDia.toFixed(2)})</text>
+                <text x="155" y="101" fill="var(--accent-secondary)" font-size="8.9" font-weight="700">2–3. Wycofanie DO OSI na X${passRes.retractX} i wyjazd na Z${pc.zStart}</text>
+              `}
+
+              <!-- Oznaczenia współrzędnych Z=0 (czoło), Z_start i Z_koniec -->
+              <line x1="337" y1="156" x2="337" y2="215" stroke="var(--text-main)" stroke-width="1.2" stroke-dasharray="3,2" />
+              <text x="319" y="226" fill="var(--text-main)" font-size="9.4" font-weight="700">Czoło Z=0</text>
+
+              <line x1="388" y1="87" x2="388" y2="202" stroke="var(--accent-secondary)" stroke-width="1.2" stroke-dasharray="3,2" />
+              <text x="358" y="212" fill="var(--accent-secondary)" font-size="9.3" font-weight="700">Z_start = +${pc.zStart}</text>
+
+              <line x1="135" y1="87" x2="135" y2="215" stroke="var(--accent-primary)" stroke-width="1.2" stroke-dasharray="3,2" />
+              <text x="95" y="226" fill="var(--accent-primary)" font-size="9.4" font-weight="700">Z_koniec = ${pc.zEnd} mm</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   window.CNCData.threads = {
     list: THREAD_LIST,
@@ -948,6 +1104,7 @@ window.CNCData = window.CNCData || {};
     pitchPassTable: PITCH_PASS_TABLE,
     infeedMethods: INFEED_METHODS,
     calculateThreadPasses,
-    recommendPassCount
+    recommendPassCount,
+    renderPassDiagramHtml
   };
 })();

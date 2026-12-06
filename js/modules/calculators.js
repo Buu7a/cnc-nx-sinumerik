@@ -28,14 +28,18 @@
       <div id="calcTabBody"></div>
     `;
 
-    let activeSubTab = 'mill';
+    let activeSubTab = (window.CNCApp && window.CNCApp.getCalcSubTab && window.CNCApp.getCalcSubTab()) || 'mill';
     const bodyEl = container.querySelector('#calcTabBody');
 
     container.querySelectorAll('#calcTabsBar .tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-ctab') === activeSubTab);
       btn.addEventListener('click', () => {
         container.querySelectorAll('#calcTabsBar .tab-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         activeSubTab = btn.getAttribute('data-ctab');
+        if (window.CNCApp && window.CNCApp.setCalcSubTabSilent) {
+          window.CNCApp.setCalcSubTabSilent(activeSubTab);
+        }
         renderSubTab();
       });
     });
