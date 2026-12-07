@@ -302,13 +302,14 @@ body {
 /* Global Search Bar */
 .global-search-wrap {
   flex: 1;
-  max-width: 580px;
+  max-width: 640px;
   position: relative;
 }
 
 .global-search-input {
   width: 100%;
-  padding: 0.52rem 2.8rem 0.52rem 2.35rem;
+  padding: 0.52rem 4.35rem 0.52rem 2.35rem;
+  text-overflow: ellipsis;
   background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);

@@ -22,9 +22,23 @@
     sinuWopMode: 'shopmill', // 'shopmill' | 'shopturn'
     sinuGcodeFilter: '',
 
-    machSubTab: 'decoder', // 'decoder' | 'threads' | 'iso' | 'theory' | 'tables'
+    machSubTab: 'decoder', // 'decoder' | 'holders' | 'threads' | 'processes' | 'iso' | 'theory' | 'tables'
+    decoderMode: 'insert', // 'insert' | 'holder_ext' | 'boring' | 'wheel'
     isoCodeSelected: ['C', 'N', 'M', 'G', '12', '04', '08', 'PM'],
     isoActiveSlot: 0,
+    holderExtSelected: ['P', 'C', 'L', 'N', 'L', '25', '25', 'M', '12'],
+    holderExtActiveSlot: 0,
+    boringSelected: ['E', '16', 'R', 'S', 'C', 'L', 'C', 'R', '09'],
+    boringActiveSlot: 0,
+    wheelSelected: ['1', '250×25×76.2', '99A', '60', 'K', '7', 'V (35 m/s)'],
+    wheelActiveSlot: 0,
+    toolGeomCalc: {
+      d: 20,
+      deltaH: 0.6,
+      gamma0: 6,
+      alpha0: 7,
+      pitch: 2.5
+    },
     threadFilter: '',
     threadFamFilter: 'M',
     pitchTableDialMode: 'rad', // 'rad' | 'dia' | 'comp'
@@ -183,7 +197,7 @@
         <div class="card card-hover" style="cursor:pointer;" onclick="CNCApp.navigate('calculators')">
           <div style="font-size:1.5rem; margin-bottom:0.3rem;">🧮</div>
           <div style="font-weight:800; font-size:1.02rem;">Obróbka & Kalkulatory</div>
-          <div style="font-size:0.82rem; color:var(--text-muted); margin-top:0.2rem;">Dekoder płytek ISO, kalkulatory Vc/Vf/HSM/Ra/Pc, tabele gwintów i pasowań ISO oraz własny magazyn narzędzi.</div>
+          <div style="font-size:0.82rem; color:var(--text-muted); margin-top:0.2rem;">4 dekodery ISO (płytki, noże, wytaczaki, ściernice), badania oprawek HSM, metrologia SGP, 8 kalkulatorów (zc, G2.5, Taylor, ROI) i gwinty.</div>
         </div>
       </div>
 
@@ -847,9 +861,31 @@
   // ==========================================================================
   function renderMachining(container) {
     const mach = window.CNCData.machining;
+    const adv = window.CNCData.machiningAdv || {};
     const thDb = window.CNCData.threads;
     const activeSlotObj = mach.isoInsertSlots[uiState.isoActiveSlot] || mach.isoInsertSlots[0];
     const fullIsoCode = `${uiState.isoCodeSelected.slice(0, 4).join('')} ${uiState.isoCodeSelected.slice(4, 7).join('')}-${uiState.isoCodeSelected[7]}`;
+
+    const extSlots = adv.holderExtSlots || [];
+    const activeExtObj = extSlots[uiState.holderExtActiveSlot] || extSlots[0];
+    const fullExtCode = `${uiState.holderExtSelected.slice(0, 5).join('')} ${uiState.holderExtSelected[5]}${uiState.holderExtSelected[6]}${uiState.holderExtSelected[7]} ${uiState.holderExtSelected[8]}`;
+
+    const borSlots = adv.boringBarSlots || [];
+    const activeBorObj = borSlots[uiState.boringActiveSlot] || borSlots[0];
+    const fullBorCode = `${uiState.boringSelected.slice(0, 3).join('')}-${uiState.boringSelected.slice(3, 8).join('')} ${uiState.boringSelected[8]}`;
+
+    const whlSlots = adv.grindingWheelSlots || [];
+    const activeWhlObj = whlSlots[uiState.wheelActiveSlot] || whlSlots[0];
+    const fullWhlCode = `${uiState.wheelSelected[0]} - ${uiState.wheelSelected[1]} - ${uiState.wheelSelected[2]} ${uiState.wheelSelected[3]} ${uiState.wheelSelected[4]} ${uiState.wheelSelected[5]} ${uiState.wheelSelected[6]}`;
+
+    // Obliczenia układu roboczego geometrii ostrza (Δh powyżej/poniżej osi + kąt wzniosu gwintu)
+    const tgc = uiState.toolGeomCalc;
+    const sinTau = Math.max(-0.95, Math.min(0.95, (2 * Number(tgc.deltaH || 0)) / Math.max(1, Number(tgc.d || 20))));
+    const tauDeg = (Math.asin(sinTau) * 180) / Math.PI;
+    const gammaWork = Number(tgc.gamma0 || 0) + tauDeg;
+    const alphaWork = Number(tgc.alpha0 || 0) - tauDeg;
+    const d2Est = Math.max(1, Number(tgc.d || 20) - 0.65 * Number(tgc.pitch || 1.5));
+    const helixPsiDeg = (Math.atan(Number(tgc.pitch || 1.5) / (Math.PI * d2Est)) * 180) / Math.PI;
 
     const thFilter = uiState.threadFilter.trim().toLowerCase();
     const allThreads = thDb ? thDb.list : [];
@@ -866,94 +902,482 @@
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">⚙️ Obróbka Skrawaniem, Gwinty, Narzędzia & Tabele</h1>
-          <p class="page-desc">Kompendium wiedzy technologicznej (Sandvik Coromant, Poradnik Mechanika REA, Przewodniki NF/NT): pełna encyklopedia ${allThreads.length} gwintów z tabelami i kalkulatorem przejazdów tokarskich, dekoder płytek ISO, materiały P/M/K/N/S/H oraz pasowania.</p>
+          <h1 class="page-title">⚙️ Obróbka Skrawaniem, Oprawki, Gwinty, SGP & Procesy</h1>
+          <p class="page-desc">Kompletna encyklopedia inżynierska (Sandvik, Politechnika Poznańska, Schunk, Olszak, Storch, Zaleski, Meldner, Agapiou): 4 interaktywne dekodery ISO, twarde badania oprawek i złączy HSM, ${allThreads.length} gwintów z rozpiską przejazdów, geometria ostrza PN-ISO 3002-1, metrologia SGP (Abbott-Firestone) oraz obróbka otworów H7, lufowa, ścierna i erozyjna.</p>
         </div>
         <button class="btn btn-primary btn-sm" onclick="CNCApp.navigate('calculators')">🧮 Przejdź do Kalkulatorów →</button>
       </div>
 
       <div class="tabs-bar">
-        <button class="tab-btn ${uiState.machSubTab === 'decoder' ? 'active' : ''}" onclick="CNCApp.setMachTab('decoder')">🔍 Dekoder Płytek i Oprawek ISO</button>
-        <button class="tab-btn ${uiState.machSubTab === 'threads' ? 'active' : ''}" onclick="CNCApp.setMachTab('threads')">🔩 Kompendium Gwintów & Tabela Przejazdów (${allThreads.length})</button>
-        <button class="tab-btn ${uiState.machSubTab === 'iso' ? 'active' : ''}" onclick="CNCApp.setMachTab('iso')">🟦 Grupy Materiałowe ISO (P–H)</button>
-        <button class="tab-btn ${uiState.machSubTab === 'theory' ? 'active' : ''}" onclick="CNCApp.setMachTab('theory')">📘 Teoria i Diagnostyka Zużycia</button>
-        <button class="tab-btn ${uiState.machSubTab === 'tables' ? 'active' : ''}" onclick="CNCApp.setMachTab('tables')">📊 Pasowania ISO, Chropowatość & DIN</button>
+        <button class="tab-btn ${uiState.machSubTab === 'decoder' ? 'active' : ''}" onclick="CNCApp.setMachTab('decoder')">🔍 Dekodery ISO (4w1)</button>
+        <button class="tab-btn ${uiState.machSubTab === 'holders' ? 'active' : ''}" onclick="CNCApp.setMachTab('holders')">🔧 Oprawki, Stożki HSM & Sondy</button>
+        <button class="tab-btn ${uiState.machSubTab === 'threads' ? 'active' : ''}" onclick="CNCApp.setMachTab('threads')">🔩 Gwinty & Przejazdy (${allThreads.length})</button>
+        <button class="tab-btn ${uiState.machSubTab === 'processes' ? 'active' : ''}" onclick="CNCApp.setMachTab('processes')">📐 Geometria Ostrza & Procesy (H7 / Szlif / EDM)</button>
+        <button class="tab-btn ${uiState.machSubTab === 'iso' ? 'active' : ''}" onclick="CNCApp.setMachTab('iso')">🟦 Materiały ISO (P–H)</button>
+        <button class="tab-btn ${uiState.machSubTab === 'theory' ? 'active' : ''}" onclick="CNCApp.setMachTab('theory')">📘 Teoria, Zużycie & Chłodziwa</button>
+        <button class="tab-btn ${uiState.machSubTab === 'tables' ? 'active' : ''}" onclick="CNCApp.setMachTab('tables')">📊 Pasowania, Metrologia SGP & DIN</button>
       </div>
 
       ${uiState.machSubTab === 'decoder' ? `
-        <div class="card" style="margin-bottom:1.1rem;">
-          <div class="card-title">
-            <span>Interaktywny Dekoder Płytek Tokarskich wg ISO 1832: <code style="color:var(--accent-primary); font-size:1.1rem;">${escapeHtml(fullIsoCode)}</code></span>
-            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
-              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['C','N','M','G','12','04','08','PM'])">CNMG 120408-PM (Zgrubna Stal)</button>
-              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['C','C','G','T','09','T3','08','AM'])">CCGT 09T308-AM (Alu PA6 — Przew. NT)</button>
-              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['V','N','M','G','16','04','04','MF'])">VNMG 160404-MF (Wykańczak 35°)</button>
-              <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['D','C','M','T','11','T3','04','MM'])">DCMT 11T304-MM (Wytaczak 55°)</button>
+        <div style="display:flex; flex-wrap:wrap; gap:0.45rem; margin-bottom:0.95rem;">
+          <button class="btn btn-sm ${uiState.decoderMode === 'insert' ? 'btn-primary' : ''}" onclick="CNCApp.setDecoderMode('insert')">🔶 1. Płytki Tokarskie (ISO 1832)</button>
+          <button class="btn btn-sm ${uiState.decoderMode === 'holder_ext' ? 'btn-primary' : ''}" onclick="CNCApp.setDecoderMode('holder_ext')">🔪 2. Noże Zewnętrzne (ISO 5608)</button>
+          <button class="btn btn-sm ${uiState.decoderMode === 'boring' ? 'btn-primary' : ''}" onclick="CNCApp.setDecoderMode('boring')">🕳️ 3. Wytaczaki Wewnętrzne (ISO)</button>
+          <button class="btn btn-sm ${uiState.decoderMode === 'wheel' ? 'btn-primary' : ''}" onclick="CNCApp.setDecoderMode('wheel')">💿 4. Ściernice Spojone (PN-ISO 525)</button>
+        </div>
+
+        ${uiState.decoderMode === 'insert' ? `
+          <div class="card" style="margin-bottom:1.1rem;">
+            <div class="card-title">
+              <span>Interaktywny Dekoder Płytek Tokarskich wg ISO 1832: <code style="color:var(--accent-primary); font-size:1.1rem;">${escapeHtml(fullIsoCode)}</code></span>
+              <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['C','N','M','G','12','04','08','PM'])">CNMG 120408-PM (Zgrubna Stal)</button>
+                <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['C','C','G','T','09','T3','08','AM'])">CCGT 09T308-AM (Alu PA6)</button>
+                <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['V','N','M','G','16','04','04','PF'])">VNMG 160404-PF (Wykańczak 35°)</button>
+                <button class="btn btn-sm" onclick="CNCApp.loadIsoPreset(['D','C','M','T','11','T3','04','MM'])">DCMT 11T304-MM (Wytaczak 55°)</button>
+              </div>
+            </div>
+            <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">Kliknij dowolną pozycję kodu poniżej, aby zmienić symbol i odczytać pełną interpretację inżynierską:</p>
+            <div class="iso-code-slots">
+              ${mach.isoInsertSlots.map((slot, idx) => `
+                <div class="iso-slot ${idx === uiState.isoActiveSlot ? 'active' : ''}" onclick="CNCApp.selectIsoSlot(${idx})">
+                  <div class="iso-slot-char">${escapeHtml(uiState.isoCodeSelected[idx])}</div>
+                  <div class="iso-slot-num">Poz. ${slot.pos}</div>
+                </div>
+              `).join('')}
+            </div>
+            <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-bottom:1rem;">
+              <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.5rem;">Edycja pozycji: ${escapeHtml(activeSlotObj.title)}</div>
+              <div style="display:flex; flex-direction:column; gap:0.4rem;">
+                ${Object.entries(activeSlotObj.options).map(([sym, desc]) => {
+                  const chosen = uiState.isoCodeSelected[uiState.isoActiveSlot] === sym;
+                  return `
+                    <div style="padding:0.48rem 0.7rem; border-radius:4px; cursor:pointer; border:1px solid ${chosen ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${chosen ? 'rgba(var(--accent-primary-rgb),0.14)' : 'var(--bg-surface)'}; font-size:0.84rem;" onclick="CNCApp.setIsoSlotChar(${uiState.isoActiveSlot}, '${sym}')">
+                      <strong class="form-mono" style="color:var(--accent-secondary); margin-right:0.5rem;">[${sym}]</strong> ${escapeHtml(desc)}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+            <div style="background:var(--bg-input); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-size:0.84rem;">
+              <strong>📋 Pełne rozszyfrowanie płytki <code>${escapeHtml(fullIsoCode)}</code>:</strong>
+              <ul style="margin:0.4rem 0 0; padding-left:1.2rem;">
+                ${mach.isoInsertSlots.map((sl, i) => {
+                  const ch = uiState.isoCodeSelected[i];
+                  return `<li><strong>${escapeHtml(sl.title.slice(3))} [${ch}]:</strong> ${escapeHtml(sl.options[ch] || '')}</li>`;
+                }).join('')}
+              </ul>
             </div>
           </div>
+        ` : ''}
 
-          <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">Kliknij dowolną pozycję kodu poniżej, aby zmienić symbol i odczytać pełną interpretację inżynierską:</p>
+        ${uiState.decoderMode === 'holder_ext' && activeExtObj ? `
+          <div class="card">
+            <div class="card-title">
+              <span>Interaktywny Dekoder Noży Zewnętrznych wg ISO 5608: <code style="color:var(--accent-primary); font-size:1.1rem;">${escapeHtml(fullExtCode)}</code></span>
+              <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('holder_ext',['P','C','L','N','L','25','25','M','12'])">PCLNL 2525M 12 (Zgrubny CNC za osią)</button>
+                <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('holder_ext',['S','D','J','C','R','20','20','K','11'])">SDJCR 2020K 11 (Profilowy 55°)</button>
+                <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('holder_ext',['S','V','J','B','L','25','25','M','16'])">SVJBL 2525M 16 (Wykańczak 35°)</button>
+                <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('holder_ext',['M','W','L','N','R','25','25','M','08'])">MWLNR 2525M 08 (Trygon WNMG)</button>
+              </div>
+            </div>
+            <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">Kliknij dowolny człon kodu oprawki zewnętrznej (wg <em>Meldner, Darlewski — Narzędzia skrawające</em> oraz ISO 5608):</p>
+            <div class="iso-code-slots">
+              ${extSlots.map((slot, idx) => `
+                <div class="iso-slot ${idx === uiState.holderExtActiveSlot ? 'active' : ''}" onclick="CNCApp.selectAdvSlot('holder_ext', ${idx})">
+                  <div class="iso-slot-char">${escapeHtml(uiState.holderExtSelected[idx])}</div>
+                  <div class="iso-slot-num">Poz. ${slot.pos}</div>
+                </div>
+              `).join('')}
+            </div>
+            <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-bottom:1rem;">
+              <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.5rem;">Edycja pozycji: ${escapeHtml(activeExtObj.title)}</div>
+              <div style="display:flex; flex-direction:column; gap:0.4rem;">
+                ${Object.entries(activeExtObj.options).map(([sym, desc]) => {
+                  const chosen = uiState.holderExtSelected[uiState.holderExtActiveSlot] === sym;
+                  return `
+                    <div style="padding:0.48rem 0.7rem; border-radius:4px; cursor:pointer; border:1px solid ${chosen ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${chosen ? 'rgba(var(--accent-primary-rgb),0.14)' : 'var(--bg-surface)'}; font-size:0.84rem;" onclick="CNCApp.setAdvSlotChar('holder_ext', ${uiState.holderExtActiveSlot}, '${jsAttr(sym)}')">
+                      <strong class="form-mono" style="color:var(--accent-secondary); margin-right:0.5rem;">[${escapeHtml(sym)}]</strong> ${escapeHtml(desc)}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+            <div style="background:var(--bg-input); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-size:0.84rem;">
+              <strong>📋 Pełna specyfikacja oprawki <code>${escapeHtml(fullExtCode)}</code>:</strong>
+              <ul style="margin:0.4rem 0 0; padding-left:1.2rem;">
+                ${extSlots.map((sl, i) => {
+                  const ch = uiState.holderExtSelected[i];
+                  return `<li><strong>${escapeHtml(sl.title.slice(3))} [${escapeHtml(ch)}]:</strong> ${escapeHtml(sl.options[ch] || '')}</li>`;
+                }).join('')}
+              </ul>
+            </div>
+          </div>
+        ` : ''}
 
-          <div class="iso-code-slots">
-            ${mach.isoInsertSlots.map((slot, idx) => `
-              <div class="iso-slot ${idx === uiState.isoActiveSlot ? 'active' : ''}" onclick="CNCApp.selectIsoSlot(${idx})">
-                <div class="iso-slot-char">${escapeHtml(uiState.isoCodeSelected[idx])}</div>
-                <div class="iso-slot-num">Poz. ${slot.pos}</div>
+        ${uiState.decoderMode === 'boring' && activeBorObj ? (() => {
+          const matKey = uiState.boringSelected[0];
+          const diaMm = Number(uiState.boringSelected[1]) || 16;
+          const maxLd = (matKey === 'F') ? 10 : ((matKey === 'E' || matKey === 'C') ? 6 : 4);
+          const minHole = Math.ceil(diaMm * 1.25);
+          return `
+            <div class="card">
+              <div class="card-title">
+                <span>Interaktywny Dekoder Wytaczaków Wewnętrznych ISO: <code style="color:var(--accent-primary); font-size:1.1rem;">${escapeHtml(fullBorCode)}</code></span>
+                <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('boring',['E','16','R','S','C','L','C','R','09'])">E16R-SCLCR 09 (Węglik VHM do 6×D)</button>
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('boring',['A','25','T','P','C','L','N','R','12'])">A25T-PCLNR 12 (Stal z chłodziwem)</button>
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('boring',['S','12','M','S','D','U','C','R','07'])">S12M-SDUCR 07 (Profilowy 55°)</button>
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('boring',['F','32','U','D','D','U','N','R','11'])">F32U-DDUNR 11 (Silent Tools 10×D!)</button>
+                </div>
+              </div>
+              <div class="callout callout-success" style="margin-top:0; margin-bottom:0.85rem; font-size:0.83rem;">
+                📐 <strong>Parametry montażowe wybranego wytaczaka Ø${diaMm} mm (${escapeHtml(matKey)}):</strong> Maksymalny zalecany wysięg bez drgań: <strong>L_max ≈ ${maxLd * diaMm} mm (${maxLd}×d)</strong> &nbsp;|&nbsp; Minimalna średnica wytaczanego otworu: <strong>D_min ≈ Ø${minHole} mm</strong> &nbsp;|&nbsp; Zalecana długość zaciśnięcia w tulei dzielonej: <strong>q ≥ ${Math.round(diaMm * 3)}–${Math.round(diaMm * 4)} mm (3–4×d)</strong>.
+              </div>
+              <div class="iso-code-slots">
+                ${borSlots.map((slot, idx) => `
+                  <div class="iso-slot ${idx === uiState.boringActiveSlot ? 'active' : ''}" onclick="CNCApp.selectAdvSlot('boring', ${idx})">
+                    <div class="iso-slot-char">${escapeHtml(uiState.boringSelected[idx])}</div>
+                    <div class="iso-slot-num">Poz. ${slot.pos}</div>
+                  </div>
+                `).join('')}
+              </div>
+              <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-bottom:1rem;">
+                <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.5rem;">Edycja pozycji: ${escapeHtml(activeBorObj.title)}</div>
+                <div style="display:flex; flex-direction:column; gap:0.4rem;">
+                  ${Object.entries(activeBorObj.options).map(([sym, desc]) => {
+                    const chosen = uiState.boringSelected[uiState.boringActiveSlot] === sym;
+                    return `
+                      <div style="padding:0.48rem 0.7rem; border-radius:4px; cursor:pointer; border:1px solid ${chosen ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${chosen ? 'rgba(var(--accent-primary-rgb),0.14)' : 'var(--bg-surface)'}; font-size:0.84rem;" onclick="CNCApp.setAdvSlotChar('boring', ${uiState.boringActiveSlot}, '${jsAttr(sym)}')">
+                        <strong class="form-mono" style="color:var(--accent-secondary); margin-right:0.5rem;">[${escapeHtml(sym)}]</strong> ${escapeHtml(desc)}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+              <div style="background:var(--bg-input); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-size:0.84rem;">
+                <strong>📋 Pełna specyfikacja wytaczaka <code>${escapeHtml(fullBorCode)}</code>:</strong>
+                <ul style="margin:0.4rem 0 0; padding-left:1.2rem;">
+                  ${borSlots.map((sl, i) => {
+                    const ch = uiState.boringSelected[i];
+                    return `<li><strong>${escapeHtml(sl.title.slice(3))} [${escapeHtml(ch)}]:</strong> ${escapeHtml(sl.options[ch] || '')}</li>`;
+                  }).join('')}
+                </ul>
+              </div>
+            </div>
+          `;
+        })() : ''}
+
+        ${uiState.decoderMode === 'wheel' && activeWhlObj ? (() => {
+          const structN = Number(uiState.wheelSelected[5]) || 7;
+          const vzPct = 62 - 2 * structN;
+          const dims = uiState.wheelSelected[1].split('×');
+          const wheelDia = Number(dims[0]) || 250;
+          const vsMatch = /(\d+)\s*m\/s/.exec(uiState.wheelSelected[6]);
+          const vsMax = vsMatch ? Number(vsMatch[1]) : 35;
+          const maxRpmWheel = Math.floor((vsMax * 60000) / (Math.PI * wheelDia));
+          return `
+            <div class="card">
+              <div class="card-title">
+                <span>Interaktywny Dekoder Ściernic Spojonych wg PN-ISO 525: <code style="color:var(--accent-primary); font-size:1.02rem;">${escapeHtml(fullWhlCode)}</code></span>
+                <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('wheel',['1','250×25×76.2','99A','60','K','7','V (35 m/s)'])">99A 60 K 7 V (Stal hartowana — płaszczyzny)</button>
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('wheel',['1','350×40×127','SG','80','J','12','V (50 m/s)'])">SG 80 J 12 V (Creep-Feed / Inconel)</button>
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('wheel',['11','150×10×32','PKD','120','P','5','B (63 m/s)'])">Garnek PKD 120 B (Ostrzenie VHM)</button>
+                  <button class="btn btn-sm" onclick="CNCApp.loadAdvPreset('wheel',['12','150×10×32','CBN','120','K','7','B (63 m/s)'])">Talerz CBN 120 B (Ostrzenie HSS)</button>
+                </div>
+              </div>
+              <div class="callout callout-warn" style="margin-top:0; margin-bottom:0.85rem; font-size:0.83rem;">
+                ⚙️ <strong>Obliczenia dla wybranej ściernicy Ø${wheelDia} mm:</strong> Objętościowy udział ziaren ściernych wg wzoru Storcha <code>Vz = 62 - 2·N</code> wynosi <strong>${vzPct}%</strong> (reszta to spoiwo i pory na wióry/chłodziwo) &nbsp;|&nbsp; Dopuszczalne maksymalne obroty wrzeciona szlifierki dla <code>vs = ${vsMax} m/s</code>: <strong>n_max = ${maxRpmWheel} obr/min</strong> (zakaz przekraczania ze względu na rozerwanie ściernicy!).
+              </div>
+              <div class="iso-code-slots">
+                ${whlSlots.map((slot, idx) => `
+                  <div class="iso-slot ${idx === uiState.wheelActiveSlot ? 'active' : ''}" onclick="CNCApp.selectAdvSlot('wheel', ${idx})" style="min-width:86px;">
+                    <div class="iso-slot-char" style="font-size:0.92rem;">${escapeHtml(uiState.wheelSelected[idx])}</div>
+                    <div class="iso-slot-num">Poz. ${slot.pos}</div>
+                  </div>
+                `).join('')}
+              </div>
+              <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-bottom:1rem;">
+                <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.5rem;">Edycja pozycji: ${escapeHtml(activeWhlObj.title)}</div>
+                <div style="display:flex; flex-direction:column; gap:0.4rem;">
+                  ${Object.entries(activeWhlObj.options).map(([sym, desc]) => {
+                    const chosen = uiState.wheelSelected[uiState.wheelActiveSlot] === sym;
+                    return `
+                      <div style="padding:0.48rem 0.7rem; border-radius:4px; cursor:pointer; border:1px solid ${chosen ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${chosen ? 'rgba(var(--accent-primary-rgb),0.14)' : 'var(--bg-surface)'}; font-size:0.84rem;" onclick="CNCApp.setAdvSlotChar('wheel', ${uiState.wheelActiveSlot}, '${jsAttr(sym)}')">
+                        <strong class="form-mono" style="color:var(--accent-secondary); margin-right:0.5rem;">[${escapeHtml(sym)}]</strong> ${escapeHtml(desc)}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+              <div style="background:var(--bg-input); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-size:0.84rem;">
+                <strong>📋 Pełne rozszyfrowanie ściernicy <code>${escapeHtml(fullWhlCode)}</code>:</strong>
+                <ul style="margin:0.4rem 0 0; padding-left:1.2rem;">
+                  ${whlSlots.map((sl, i) => {
+                    const ch = uiState.wheelSelected[i];
+                    return `<li><strong>${escapeHtml(sl.title.slice(3))} [${escapeHtml(ch)}]:</strong> ${escapeHtml(sl.options[ch] || '')}</li>`;
+                  }).join('')}
+                </ul>
+              </div>
+            </div>
+          `;
+        })() : ''}
+      ` : ''}
+
+      ${uiState.machSubTab === 'holders' ? `
+        <div class="callout" style="margin-top:0; margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+          <div>
+            ⚖️ <strong>Chcesz policzyć czas zwrotu zakupu oprawki hydraulicznej (ROI), ugięcie narzędzia na wysięgu lub dopuszczalne niewyważenie <code>G2.5 [g·mm]</code> przy wysokich obrotach HSM?</strong>
+          </div>
+          <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" onclick="CNCApp.openCalcSubTab('taylor_econ')">💰 Kalkulator ROI Oprawki →</button>
+            <button class="btn btn-sm btn-secondary" onclick="CNCApp.openCalcSubTab('hsm_balance')">⚖️ Wyważenie HSM G2.5 →</button>
+          </div>
+        </div>
+
+        <!-- 2A. TWARDE WYNIKI BADAŃ OPRAWEK (POLITECHNIKA POZNAŃSKA & SCHUNK) -->
+        <div class="card" style="margin-bottom:1.15rem;">
+          <div class="card-title">
+            <span>🔬 Badania Trwałości Ostrza, Tłumienia Drgań i Ekonomiki Oprawek (Politechnika Poznańska — Z. Nowakowski & Schunk)</span>
+            <span class="badge badge-primary">Frez VHM Ø10 TiAlN w stali 16MnCr5 / 56 HRC</span>
+          </div>
+          <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
+            Wyniki testów eksploatacyjnych do kryterium stępienia <code>VB = 0.30 mm</code> (centrum <code>DMU 60 monoBLOCK HSK-A63</code>, Politechnika Poznańska) oraz analizy kosztów minuty skrawania wg <em>Schunk</em>:
+          </p>
+
+          <!-- Wizualny wykres słupkowy trwałości T [min] -->
+          <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); margin-bottom:1rem;">
+            <div style="font-size:0.8rem; font-weight:700; margin-bottom:0.55rem; color:var(--text-main);">📊 Porównanie trwałości tego samego frezu VHM Ø10 w zależności od oprawki (badania PP):</div>
+            ${[
+              { label: 'Oprawka Hydrauliczna (TENDO — komora olejowa ξ≈0.071)', min: 314, ra: '0.78 µm', col: '#10b981' },
+              { label: 'Oprawka Termoskurczowa (Shrink-Fit — monolit ξ≈0.017)', min: 213, ra: '0.90 µm', col: '#0ea5e9' },
+              { label: 'Oprawka Precyzyjna Tulejkowa 8° z łożyskiem TiN (Slim Chuck)', min: 185, ra: '0.88 µm', col: '#6366f1' },
+              { label: 'Standardowa Tulejka Zaciskowa ER25 (kąt 16°)', min: 133, ra: '0.99 µm', col: '#f59e0b' },
+              { label: 'Oprawka Weldon (śruba boczna DIN 1835B — bicie ~22 µm!)', min: 80, ra: '1.69 µm', col: '#ef4444' }
+            ].map((b) => `
+              <div style="margin-bottom:0.5rem;">
+                <div style="display:flex; justify-content:space-between; font-size:0.79rem; margin-bottom:2px;">
+                  <span><strong>${escapeHtml(b.label)}</strong></span>
+                  <span class="form-mono"><strong>T = ${b.min} min</strong> &nbsp;|&nbsp; Ra = ${b.ra}</span>
+                </div>
+                <div style="height:10px; background:var(--bg-input); border-radius:99px; overflow:hidden;">
+                  <div style="height:100%; width:${Math.round((b.min / 314) * 100)}%; background:${b.col};"></div>
+                </div>
               </div>
             `).join('')}
           </div>
 
-          <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-bottom:1rem;">
-            <div style="font-weight:700; color:var(--accent-primary); margin-bottom:0.5rem;">Edycja pozycji: ${escapeHtml(activeSlotObj.title)}</div>
-            <div style="display:flex; flex-direction:column; gap:0.4rem;">
-              ${Object.entries(activeSlotObj.options).map(([sym, desc]) => {
-                const chosen = uiState.isoCodeSelected[uiState.isoActiveSlot] === sym;
-                return `
-                  <div style="padding:0.48rem 0.7rem; border-radius:4px; cursor:pointer; border:1px solid ${chosen ? 'var(--accent-primary)' : 'var(--border-color)'}; background:${chosen ? 'rgba(var(--accent-primary-rgb),0.14)' : 'var(--bg-surface)'}; font-size:0.84rem;" onclick="CNCApp.setIsoSlotChar(${uiState.isoActiveSlot}, '${sym}')">
-                    <strong class="form-mono" style="color:var(--accent-secondary); margin-right:0.5rem;">[${sym}]</strong> ${escapeHtml(desc)}
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          </div>
-
-          <!-- Pełne podsumowanie aktualnie złożonej płytki -->
-          <div style="background:var(--bg-input); padding:0.85rem; border-radius:var(--radius-sm); border:1px solid var(--border-color); font-size:0.84rem;">
-            <strong>📋 Pełne rozszyfrowanie płytki <code>${escapeHtml(fullIsoCode)}</code>:</strong>
-            <ul style="margin:0.4rem 0 0; padding-left:1.2rem;">
-              ${mach.isoInsertSlots.map((sl, i) => {
-                const ch = uiState.isoCodeSelected[i];
-                return `<li><strong>${escapeHtml(sl.title.slice(3))} [${ch}]:</strong> ${escapeHtml(sl.options[ch] || '')}</li>`;
-              }).join('')}
-            </ul>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Typ oprawki</th>
+                  <th>Bicie na 3×d</th>
+                  <th>Trwałość PP / Schunk</th>
+                  <th>Koszt (Schunk)</th>
+                  <th>Sztywność k / Tłumienie ξ</th>
+                  <th>Ugięcie w 56 HRC</th>
+                  <th>Wnioski konstrukcyjne i warsztatowe</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(adv.holderBenchmarks || []).map((h) => `
+                  <tr>
+                    <td><strong style="color:var(--accent-primary);">${escapeHtml(h.name)}</strong></td>
+                    <td class="form-mono">${escapeHtml(h.runout3d)}</td>
+                    <td class="form-mono"><strong>${h.toolLifePP ? h.toolLifePP + ' min (PP)' : '—'}</strong>${h.toolLifeSchunk ? `<br/><small>${h.toolLifeSchunk} min (Sch.)</small>` : ''}</td>
+                    <td class="form-mono">${escapeHtml(h.costEurMin)}</td>
+                    <td class="form-mono" style="font-size:0.78rem;">${escapeHtml(h.stiffnessK)}<br/>${escapeHtml(h.dampingXi)}</td>
+                    <td class="form-mono">${escapeHtml(h.deflection56HRC)}</td>
+                    <td style="font-size:0.8rem; color:var(--text-muted); min-width:260px;">${escapeHtml(h.verdict)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <!-- Ściąga z kodów Oprawek Tokarskich Zewnętrznych i Wytaczaków -->
-        <div class="card">
-          <div class="card-title">Ściąga: Kodowanie Oprawek Zewnętrznych (np. <code>PCLNR 2525M 12</code> / <code>SCLCL 2020K 09</code>) i Wytaczaków (<code>A25T-PCLNR 12</code>)</div>
-          <div class="grid-2" style="font-size:0.84rem;">
-            <div>
-              <strong>Oprawki zewnętrzne ISO:</strong>
-              <ul style="padding-left:1.15rem; color:var(--text-muted);">
-                <li><strong>1. Mocowanie:</strong> <code>P</code> = dźwignia przez otwór (płytki ujemne CNMG/WNMG), <code>D</code> = sztywny docisk RC od góry i przez otwór, <code>S</code> = śruba stożkowa (dodatnie CCMT/DCMT/VCMT), <code>C</code> = łapa z góry.</li>
-                <li><strong>2. Kształt pasującej płytki:</strong> <code>C</code> (80°), <code>D</code> (55°), <code>V</code> (35°), <code>W</code> (80°), <code>T</code> (60°), <code>S</code> (90°).</li>
-                <li><strong>3. Kąt przystawienia κr:</strong> <code>L</code> = 95° (uniwersalne toczenie wzdłużne i czołowe!), <code>J</code> = 93° (profilowe SDJCR / SVJBR), <code>A</code> = 90°, <code>D</code> = 45°, <code>E</code> = 60°.</li>
-                <li><strong>4. Kąt przyłożenia płytki:</strong> <code>N</code> (0°), <code>C</code> (7°), <code>B</code> (5°), <code>P</code> (11°).</li>
-                <li><strong>5. Kierunek:</strong> <code>L</code> = lewa (najczęstsza w głowicy tokarki CNC za osią!), <code>R</code> = prawa, <code>N</code> = neutralna.</li>
-                <li><strong>6–8. Trzonek i płytka:</strong> <code>2525</code> = przekrój 25×25 mm, <code>M</code> = długość 150 mm (<code>K</code>=125), <code>12</code> = rozmiar krawędzi płytki!</li>
+        <!-- 2B. ZŁĄCZA DWUPOWIERZCHNIOWE I SYSTEMY MODUŁOWE -->
+        <div class="card" style="margin-bottom:1.15rem;">
+          <div class="card-title">🔗 Złącza Wrzecionowe Dwupowierzchniowe (Dual-Contact 7:24, HSK, Capto, KM) i Głowice Modułowe (BTS / BMT)</div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>System złącza</th>
+                  <th>Norma</th>
+                  <th>Rodzaj bazowania i styku</th>
+                  <th>Zakres obrotów HSM</th>
+                  <th>Powtarzalność</th>
+                  <th>Charakterystyka inżynierska (badania Nowakowskiego, Agapiou i Smitha)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(adv.spindleInterfaces || []).map((sp) => `
+                  <tr>
+                    <td><strong style="color:var(--accent-primary);">${escapeHtml(sp.code)}</strong></td>
+                    <td class="form-mono" style="font-size:0.78rem;">${escapeHtml(sp.standard)}</td>
+                    <td style="font-size:0.81rem;">${escapeHtml(sp.contact)}</td>
+                    <td class="form-mono"><strong>${escapeHtml(sp.maxRpm)}</strong></td>
+                    <td class="form-mono" style="font-size:0.79rem;">${escapeHtml(sp.repeatability)}</td>
+                    <td style="font-size:0.8rem; color:var(--text-muted); min-width:270px;">${escapeHtml(sp.details)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 2C. POMIAR NARZĘDZI (PRESETTING) I GOSPODARKA NARZĘDZIOWA -->
+        <div class="grid-3">
+          ${(adv.toolManagementCards || []).map((c) => `
+            <div class="card">
+              <div style="margin-bottom:0.45rem;"><span class="badge badge-primary">${escapeHtml(c.badge)}</span></div>
+              <h3 style="margin:0 0 0.55rem; font-size:1.02rem;">${escapeHtml(c.title)}</h3>
+              <ul style="padding-left:1.15rem; margin:0; font-size:0.84rem; display:flex; flex-direction:column; gap:0.5rem;">
+                ${c.points.map((pt) => `<li>${formatInlineMd(pt)}</li>`).join('')}
               </ul>
             </div>
-            <div>
-              <strong>Wytaczaki wewnętrzne ISO (np. <code>S20S-SCLCR 09</code> / <code>E16R-SDUCR 07</code>):</strong>
-              <ul style="padding-left:1.15rem; color:var(--text-muted);">
-                <li><strong>1. Materiał trzonka:</strong> <code>S</code> = stalowy pełny, <code>A</code> = stalowy z chłodzeniem wewnętrznym (do 4×D), <code>E</code> = pełny węglik spiekany (do 6×D), <code>F</code> = z tłumikiem drgań!</li>
-                <li><strong>2. Średnica chwytu:</strong> np. <code>16</code>, <code>20</code>, <code>25</code>, <code>32</code> mm (dobieraj na podstawie min. średnicy wytaczania $D_{\\min}$ w katalogu!).</li>
-                <li><strong>3. Długość wytaczaka:</strong> <code>Q</code>=180, <code>R</code>=200, <code>S</code>=250, <code>T</code>=300 mm.</li>
-                <li><strong>Dalsze litery:</strong> identyczne jak w oprawce zewnętrznej!</li>
-              </ul>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${uiState.machSubTab === 'processes' ? `
+        <!-- 5. GEOMETRIA OSTRZA WG PN-ISO 3002-1 + INTERAKTYWNY KALKULATOR Δh POWYŻEJ/PONIŻEJ OSI -->
+        <div class="card" style="margin-bottom:1.15rem;">
+          <div class="card-title">
+            <span>📐 Geometria Ostrza wg PN-ISO 3002-1: Układ Narzędzia vs Układ Roboczy (Wpływ ustawienia ±Δh w osi tokarki!)</span>
+            <span class="badge badge-mono">Olszak Rozdz. 3 & Storch Rozdz. 2</span>
+          </div>
+          <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
+            Kąty wyszlifowane na płytce (<code>γo</code>, <code>αo</code>, <code>βo</code>) obowiązują tylko wtedy, gdy ostrze leży <strong>idealnie w osi obrotu wałka</strong>, a ruch posuwowy jest pomijalnie mały. Sprawdź na schemacie i symulatorze poniżej, co dzieje się na małych średnicach, gdy nóż jest powyżej lub poniżej osi!
+          </p>
+
+          ${adv.renderToolGeometrySvg ? adv.renderToolGeometrySvg() : ''}
+
+          <div style="background:var(--bg-surface-2); padding:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border-strong); margin-top:0.95rem;">
+            <div style="font-weight:700; margin-bottom:0.6rem; font-size:0.88rem;">🎛️ Symulator Kątów Roboczych (Ustawienie wysokości ostrza ±Δh oraz Kąt wzniosu linii śrubowej gwintu ψ — dobór podkładki klinowej):</div>
+            <div class="grid-4" style="gap:0.7rem; margin-bottom:0.75rem;">
+              <div class="form-group">
+                <label class="form-label">Średnica toczenia / gwintu D [mm]</label>
+                <input type="number" class="form-input form-mono" value="${tgc.d}" min="2" step="1" onchange="CNCApp.updateToolGeomCalc('d', Number(this.value))" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Odchyłka wysokości ostrza Δh [mm] (+ nad osią)</label>
+                <input type="number" class="form-input form-mono" value="${tgc.deltaH}" step="0.1" onchange="CNCApp.updateToolGeomCalc('deltaH', Number(this.value))" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Kąty katalogowe γo / αo [°]</label>
+                <div class="grid-2" style="gap:0.35rem;">
+                  <input type="number" class="form-input form-mono" value="${tgc.gamma0}" step="1" title="Kąt natarcia γo" onchange="CNCApp.updateToolGeomCalc('gamma0', Number(this.value))" />
+                  <input type="number" class="form-input form-mono" value="${tgc.alpha0}" step="1" title="Kąt przyłożenia αo" onchange="CNCApp.updateToolGeomCalc('alpha0', Number(this.value))" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Skok gwintu P [mm] (pod podkładkę)</label>
+                <input type="number" class="form-input form-mono" value="${tgc.pitch}" min="0.25" step="0.25" onchange="CNCApp.updateToolGeomCalc('pitch', Number(this.value))" />
+              </div>
+            </div>
+
+            <div class="grid-3" style="gap:0.7rem; font-size:0.83rem;">
+              <div style="background:var(--bg-input); padding:0.7rem; border-radius:var(--radius-sm); border:1px solid var(--border-color);">
+                <div style="color:var(--text-muted); font-size:0.75rem;">Zmiana kąta od wysokości Δh (τ)</div>
+                <div class="form-mono" style="font-size:1.15rem; font-weight:800; color:var(--accent-primary);">τ = ${tauDeg >= 0 ? '+' : ''}${tauDeg.toFixed(2)}°</div>
+                <div style="font-size:0.76rem; color:var(--text-muted);">Roboczy natarcia: <strong>γ_oe = ${gammaWork.toFixed(2)}°</strong></div>
+              </div>
+              <div style="background:var(--bg-input); padding:0.7rem; border-radius:var(--radius-sm); border:1px solid ${alphaWork < 2.0 ? 'var(--color-danger)' : 'var(--border-color)'};">
+                <div style="color:var(--text-muted); font-size:0.75rem;">Roboczy kąt przyłożenia α_oe</div>
+                <div class="form-mono" style="font-size:1.15rem; font-weight:800; color:${alphaWork < 2.0 ? 'var(--color-danger)' : 'var(--color-success)'};">α_oe = ${alphaWork.toFixed(2)}°</div>
+                <div style="font-size:0.76rem; color:${alphaWork < 2.0 ? 'var(--color-danger)' : 'var(--text-muted)'};">${alphaWork <= 0 ? '🚨 ZEROWY LUZ — piętka płytki trze o wałek!' : (alphaWork < 2.5 ? '⚠️ Niebezpiecznie mały luz przyłożenia (<2.5°)!' : '✅ Prawidłowy luz przyłożenia (brak tarcia).')}</div>
+              </div>
+              <div style="background:var(--bg-input); padding:0.7rem; border-radius:var(--radius-sm); border:1px solid var(--border-color);">
+                <div style="color:var(--text-muted); font-size:0.75rem;">Kąt wzniosu gwintu ψ (Ø${tgc.d}×${tgc.pitch})</div>
+                <div class="form-mono" style="font-size:1.15rem; font-weight:800; color:var(--accent-secondary);">ψ = ${helixPsiDeg.toFixed(2)}°</div>
+                <div style="font-size:0.76rem; color:var(--text-muted);">Zalecana podkładka klinowa pod płytkę: <strong>${Math.max(0, Math.min(4, Math.round(helixPsiDeg)))}°</strong> (std. oprawka ma 1°)</div>
+              </div>
             </div>
           </div>
+        </div>
+
+        <!-- 6A & 6B. TABELE NADDATKÓW NA ROZWIERCANIE H7 ORAZ SZLIFOWANIE WAŁKÓW -->
+        <div class="grid-2" style="margin-bottom:1.15rem;">
+          <div class="card">
+            <div class="card-title">🕳️ Tabela Naddatków na Rozwiercanie pod Pasowania H7 (na średnicę ΔD)</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Zakres Ø otworu</th>
+                    <th>Naddatek ΔD (Stal/Inox)</th>
+                    <th>Naddatek ΔD (Alu/Żeliwo)</th>
+                    <th>Przykładowe wiertło pod H7</th>
+                    <th>Vc (HSS / VHM) & fn</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${(adv.reamingAllowancesH7 || []).map((r) => `
+                    <tr>
+                      <td class="form-mono"><strong>${escapeHtml(r.range)}</strong></td>
+                      <td class="form-mono" style="color:var(--accent-primary);"><strong>${escapeHtml(r.deltaDiaSteel)}</strong></td>
+                      <td class="form-mono">${escapeHtml(r.deltaDiaAlu)}</td>
+                      <td style="font-size:0.79rem;"><strong>${escapeHtml(r.exampleH7)}</strong></td>
+                      <td class="form-mono" style="font-size:0.76rem;">HSS: ${escapeHtml(r.vcHss)}<br/>VHM: ${escapeHtml(r.vcVhm)}<br/>fn: ${escapeHtml(r.fn)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">💿 Naddatki na Szlifowanie Kłowe Wałków po Toczeniu / Hartowaniu (na średnicę ΔD)</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Średnica czopa</th>
+                    <th>Krótki (L/D &lt; 4)</th>
+                    <th>Średni (L/D 4–10)</th>
+                    <th>Smukły (L/D &gt; 10)</th>
+                    <th>Wskazówka technologiczna</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${(adv.grindingAllowancesTable || []).map((g) => `
+                    <tr>
+                      <td class="form-mono"><strong>${escapeHtml(g.diaRange)}</strong></td>
+                      <td class="form-mono">${escapeHtml(g.lenShort)}</td>
+                      <td class="form-mono" style="color:var(--accent-primary);"><strong>${escapeHtml(g.lenMed)}</strong></td>
+                      <td class="form-mono">${escapeHtml(g.lenLong)}</td>
+                      <td style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(g.note)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6A–6C. KOMPENDIUM PROCESÓW ZAAWANSOWANYCH (LUFOWE, HONOWANIE, NAGNIATANIE, PRZECIĄGANIE, UZĘBIENIA, EDM/ECM/AWJ) -->
+        <div style="display:flex; flex-direction:column; gap:1rem;">
+          ${(adv.advancedProcessGuides || []).map((art) => `
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:start; gap:0.5rem;">
+                <div>
+                  <span class="badge badge-primary">${escapeHtml(art.category)}</span>
+                  <h3 style="margin:0.3rem 0 0.25rem; font-size:1.1rem;">${escapeHtml(art.title)}</h3>
+                </div>
+                ${renderBookmarkButton({ id: art.id, category: 'Procesy Obróbki', title: art.title, route: 'machining', subType: 'processes', targetId: art.id })}
+              </div>
+              <p style="font-size:0.85rem; color:var(--text-muted); margin-top:0;">${escapeHtml(art.summary)}</p>
+              <ul style="padding-left:1.2rem; font-size:0.86rem; display:flex; flex-direction:column; gap:0.5rem;">
+                ${art.points.map((pt) => `<li>${formatInlineMd(pt)}</li>`).join('')}
+              </ul>
+              ${renderPersonalNoteWidget(art.id, art.title)}
+            </div>
+          `).join('')}
         </div>
       ` : ''}
 
@@ -1392,6 +1816,103 @@
             </table>
           </div>
         </div>
+
+        <!-- 4A. METROLOGIA WARSTWY WIERZCHNIEJ (SGP) & KRZYWA ABBOTTA-FIRESTONE'A -->
+        <div class="card" style="margin-top:1.15rem;">
+          <div class="card-title">
+            <span>🔬 Metrologia Warstwy Wierzchniej (SGP): Krzywa Abbotta-Firestone'a (Rpk / Rk / Rvk) i Parametry ISO 4287 / 25178</span>
+            <span class="badge badge-primary">Zaleski & Matuszak</span>
+          </div>
+          <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
+            Sam parametr <code>Ra</code> jest wartością uśrednioną i nie mówi nic o kształcie grzbietów ani zdolności utrzymywania filmu olejowego! Zobacz porównanie profilu po toczeniu (<code>Rsk &gt; 0</code>) z profilem <em>plateau</em> po honowaniu (<code>Rsk &lt; 0</code>) oraz interpretację parametrów rdzenia <code>Rpk, Rk, Rvk</code>:
+          </p>
+          ${adv.renderAbbottFirestoneSvg ? adv.renderAbbottFirestoneSvg() : ''}
+
+          <div class="table-wrap" style="margin-top:0.95rem;">
+            <table class="data-table">
+              <thead>
+                <tr><th>Parametry</th><th>Norma</th><th>Grupa cech</th><th>Interpretacja technologiczna i konstrukcyjna</th></tr>
+              </thead>
+              <tbody>
+                ${(adv.sgpParameters || []).map((p) => `
+                  <tr>
+                    <td class="form-mono"><strong style="color:var(--accent-primary);">${escapeHtml(p.sym)}</strong></td>
+                    <td class="form-mono" style="font-size:0.78rem;">${escapeHtml(p.norm)}</td>
+                    <td style="font-size:0.81rem;"><strong>${escapeHtml(p.group)}</strong></td>
+                    <td style="font-size:0.81rem; color:var(--text-muted);">${escapeHtml(p.desc)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4B. USTAWIENIA PROFILOGRAFOMETRU WARSZTATOWEGO (ISO 4288) ORAZ KIERUNKOWOŚĆ STRUKTURY (ISO 1302) -->
+        <div style="display:flex; flex-direction:column; gap:1.15rem; margin-top:1.15rem;">
+          <div class="card">
+            <div class="card-title">📟 Ustawienia Profilografometru na Warsztacie: Dobór Filtru λc (lr) wg PN-EN ISO 4288</div>
+            <p style="font-size:0.8rem; color:var(--text-muted); margin-top:0;">Zawsze prowadź igłę pomiarową <strong>prostopadle do śladów obróbki</strong>! Zły filtr <code>λc</code> całkowicie zafałszuje wynik pomiaru:</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Oczekiwane Ra</th><th>Oczekiwane Rz</th><th>Filtr λc (= lr)</th><th>Odcinek ln (5·lr)</th><th>Droga igły lt</th><th>Typowe procesy</th></tr>
+                </thead>
+                <tbody>
+                  ${(adv.profilometerCutoffTable || []).map((c) => `
+                    <tr>
+                      <td class="form-mono"><strong>${escapeHtml(c.raRange)}</strong></td>
+                      <td class="form-mono" style="font-size:0.77rem;">${escapeHtml(c.rzRange)}</td>
+                      <td class="form-mono" style="color:var(--accent-primary);"><strong>${escapeHtml(c.lc)}</strong></td>
+                      <td class="form-mono">${escapeHtml(c.ln)}</td>
+                      <td class="form-mono" style="font-size:0.78rem;">${escapeHtml(c.lt)}</td>
+                      <td style="font-size:0.77rem; color:var(--text-muted);">${escapeHtml(c.example)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">🧭 Symbole Kierunkowości Struktury Geometrycznej Powierzchni (ISO 1302)</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Symbol</th><th>Kierunek śladów</th><th>Proces wytwarzania</th><th>Znaczenie eksploatacyjne</th></tr>
+                </thead>
+                <tbody>
+                  ${(adv.surfaceLaySymbols || []).map((s) => `
+                    <tr>
+                      <td class="form-mono" style="font-size:1.1rem; text-align:center;"><strong style="color:var(--accent-secondary);">${escapeHtml(s.sym)}</strong></td>
+                      <td><strong>${escapeHtml(s.name)}</strong></td>
+                      <td style="font-size:0.79rem;">${escapeHtml(s.process)}</td>
+                      <td style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(s.note)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4C. STAN FIZYCZNY WARSTWY WIERZCHNIEJ I NAPRĘŻENIA WŁASNE -->
+        <div class="card" style="margin-top:1.15rem;">
+          <div class="card-title">🛡️ Stan Fizyczny Warstwy Wierzchniej: Umocnienie Zgniotowe i Naprężenia Własne (-σ vs +σ)</div>
+          <div class="grid-2" style="font-size:0.84rem; gap:1rem;">
+            <div style="background:var(--bg-surface-2); padding:0.85rem; border-radius:var(--radius-sm); border-left:4px solid var(--color-success);">
+              <strong style="color:var(--color-success);">✅ Model mechaniczny (na zimno) → Naprężenia ŚCISKAJĄCE (-σ):</strong>
+              <p style="margin:0.4rem 0 0; color:var(--text-muted);">
+                Powstają podczas <strong>nagniatania tocznego/ślizgowego, kulowania (shot-peeningu)</strong> oraz łagodnego skrawania ostrym narzędziem z dominacją odkształcenia plastycznego na zimno. Ściskający „płaszcz” w warstwie wierzchniej zamyka mikro-pęknięcia powierzchniowe i <strong>zwiększa wytrzymałość zmęczeniową wałów, korbowodów i kół zębatych o 30–60%</strong>!
+              </p>
+            </div>
+            <div style="background:var(--bg-surface-2); padding:0.85rem; border-radius:var(--radius-sm); border-left:4px solid var(--color-danger);">
+              <strong style="color:var(--color-danger);">🚨 Model cieplny (przegrzanie) → Naprężenia ROZCIĄGAJĄCE (+σ) i Przypalenia:</strong>
+              <p style="margin:0.4rem 0 0; color:var(--text-muted);">
+                Powstają przy <strong>zbyt twardej/zalepionej ściernicy bez chłodzenia, stępionym frezie VHM (VB &gt; 0.35 mm) oraz elektrodrążeniu EDM</strong>. Gwałtowne nagrzanie cienkiej warstewki i jej skurcz przy stygnięciu na chłodnym rdzeniu pozostawia groźne <strong>naprężenia rozciągające (+σ)</strong>, kruchą nieodpuszczoną „białą warstwę” martenzytyczną oraz siatkę mikropęknięć szlifierskich (wykrywanych metodą szumu Barkhausena lub trawieniem nitalem)!
+              </p>
+            </div>
+          </div>
+        </div>
       ` : ''}
     `;
   }
@@ -1500,7 +2021,7 @@
           </div>
 
           ${uiState.quizSubmitted ? `
-            <div class="callout ${score >= 8 ? 'callout-success' : 'callout-warn'}" style="font-size:1rem; margin-bottom:1rem;">
+            <div class="callout ${score >= Math.ceil(tr.quiz.length * 0.75) ? 'callout-success' : 'callout-warn'}" style="font-size:1rem; margin-bottom:1rem;">
               🎯 <strong>Twój wynik: ${score} / ${tr.quiz.length} punktów (${Math.round((score / tr.quiz.length) * 100)}%)!</strong>
             </div>
           ` : ''}
@@ -1671,7 +2192,7 @@
           <div class="card-title">🚀 1. Pierwsze umieszczenie aplikacji na GitHub Pages</div>
           <ol style="font-size:0.85rem; line-height:1.65; padding-left:1.25rem; margin:0;">
             <li>Zaloguj się na <strong>github.com</strong> i utwórz repozytorium (np. <code>cnc-nx-sinumerik-hub</code>).</li>
-            <li>Prześlij pliki aplikacji: <code>index.html</code>, <code>manifest.json</code>, <code>sw.js</code> oraz całe foldery <code>css/</code> i <code>js/</code> <em>(NIE wrzucaj folderu <code>materialy/</code> — ma ponad 100 MB!)</em>.</li>
+            <li>Prześlij pliki aplikacji: <code>index.html</code>, <code>manifest.json</code>, <code>sw.js</code> oraz całe foldery <code>css/</code> i <code>js/</code> <em>(NIE wrzucaj folderów <code>materialy/</code> ani <code>Materiały dodatkowe/</code> — zawierają ciężkie pliki PDF powyżej limitu 100 MB!)</em>.</li>
             <li>Wejdź w <strong>Settings → Pages</strong>, w <strong>Branch</strong> wybierz <code>main</code> / <code>/(root)</code> i kliknij <strong>Save</strong>.</li>
             <li>Po ~60 s strona działa pod <code>https://TWOJ-LOGIN.github.io/cnc-nx-sinumerik-hub/</code> na każdym urządzeniu po Wi-Fi!</li>
           </ol>
@@ -1811,7 +2332,7 @@
       }
     });
 
-    // 6. Obróbka skrawaniem i Własna Wiki
+    // 6. Obróbka skrawaniem, Oprawki HSM, Dekodery ISO, Metrologia SGP, Procesy i Nowe Kalkulatory
     (window.CNCData?.machining?.articles || []).forEach((a) => {
       if (`${a.title} ${a.summary} ${a.points.join(' ')}`.toLowerCase().includes(q)) {
         results.push({
@@ -1822,6 +2343,105 @@
             uiState.machSubTab = 'theory';
             navigate('machining');
           }
+        });
+      }
+    });
+
+    const adv = window.CNCData?.machiningAdv;
+    if (adv) {
+      (adv.holderBenchmarks || []).forEach((h) => {
+        if (`${h.name} ${h.verdict} oprawka bicie trwalosc schunk tendo tribos weldon er`.toLowerCase().includes(q)) {
+          results.push({
+            cat: 'Oprawki & Badania',
+            title: h.name,
+            snippet: `Bicie: ${h.runout3d} | Trwałość: ${h.toolLifePP ? h.toolLifePP + ' min' : h.toolLifeSchunk + ' min'} | ${h.costEurMin}`,
+            action: () => { uiState.machSubTab = 'holders'; navigate('machining'); }
+          });
+        }
+      });
+
+      (adv.spindleInterfaces || []).forEach((sp) => {
+        if (`${sp.code} ${sp.standard} ${sp.contact} ${sp.details} stozek wrzeciono dual contact`.toLowerCase().includes(q)) {
+          results.push({
+            cat: 'Złącze Wrzeciona',
+            title: `${sp.code} (${sp.standard})`,
+            snippet: `${sp.contact} — ${sp.maxRpm}`,
+            action: () => { uiState.machSubTab = 'holders'; navigate('machining'); }
+          });
+        }
+      });
+
+      (adv.toolManagementCards || []).forEach((tm) => {
+        if (`${tm.title} ${tm.badge} ${tm.points.join(' ')} sonda laser presetter zoller rfid sister`.toLowerCase().includes(q)) {
+          results.push({
+            cat: 'Pomiar Narzędzi',
+            title: tm.title,
+            snippet: tm.badge,
+            action: () => { uiState.machSubTab = 'holders'; navigate('machining'); }
+          });
+        }
+      });
+
+      (adv.advancedProcessGuides || []).forEach((pg) => {
+        if (`${pg.title} ${pg.summary} ${pg.points.join(' ')}`.toLowerCase().includes(q)) {
+          results.push({
+            cat: 'Procesy Obróbki',
+            title: pg.title,
+            snippet: pg.summary,
+            action: () => { uiState.machSubTab = 'processes'; navigate('machining'); }
+          });
+        }
+      });
+
+      (adv.sgpParameters || []).forEach((sp) => {
+        if (`${sp.sym} ${sp.norm} ${sp.group} ${sp.desc} abbott firestone chropowatosc profilografometr lambda`.toLowerCase().includes(q)) {
+          results.push({
+            cat: 'Metrologia SGP',
+            title: `${sp.sym} (${sp.norm}) — ${sp.group}`,
+            snippet: sp.desc.slice(0, 115) + '...',
+            action: () => { uiState.machSubTab = 'tables'; navigate('machining'); }
+          });
+        }
+      });
+
+      [
+        { kw: 'pclnr pclnl sdjcr svjbl mwlnr dekoder nozy oprawek zewnetrznych iso 5608', title: 'Dekoder Noży Tokarskich Zewnętrznych ISO 5608 (np. PCLNL 2525M 12)', mode: 'holder_ext' },
+        { kw: 's20s a25t e16r f32u sducr sclcr dekoder wytaczakow wewnetrznych silent tools', title: 'Dekoder Wytaczaków Wewnętrznych ISO (np. E16R-SCLCR 09)', mode: 'boring' },
+        { kw: 'sciernica sciernice pn-iso 525 99a 95a cbn pkd elektrokorund twardosc struktura spoiwo', title: 'Dekoder Ściernic Spojonych PN-ISO 525 (np. 99A 60 K 7 V)', mode: 'wheel' }
+      ].forEach((dItem) => {
+        if (dItem.kw.includes(q)) {
+          results.push({
+            cat: 'Dekoder ISO',
+            title: dItem.title,
+            snippet: 'Interaktywne rozszyfrowanie każdego symbolu oznaczenia narzędzia wg normy ISO',
+            action: () => { uiState.machSubTab = 'decoder'; uiState.decoderMode = dItem.mode; navigate('machining'); }
+          });
+        }
+      });
+
+      if ('geometria ostrza pn-iso 3002 kat natarcia przylozenia przystawienia powyzej osi podkladka klinowa'.includes(q)) {
+        results.push({
+          cat: 'Geometria Ostrza',
+          title: 'Geometria Ostrza PN-ISO 3002-1 & Symulator wysokości ostrza ±Δh w osi tokarki',
+          snippet: 'Układ narzędzia vs układ roboczy, schemat SVG oraz dobór podkładek klinowych pod gwinty',
+          action: () => { uiState.machSubTab = 'processes'; navigate('machining'); }
+        });
+      }
+    }
+
+    // Szybkie skróty wyszukiwarki do nowych kalkulatorów inżynierskich
+    [
+      { kw: 'liczba czynnych ostrzy zc ugiecie frezu wytaczaka wysieg drgania stabilnosc', title: 'Kalkulator Stabilności Frezowania (zc) & Ugięcia Narzędzia na Wysięgu (L/D)', tab: 'stability' },
+      { kw: 'wywazenie wywazanie hsm g2.5 g6.3 iso 1940 niewywazenie sila odsrodkowa', title: 'Kalkulator Wyważenia Oprawek HSM wg ISO 1940-1 (G2.5 / G6.3)', tab: 'hsm_balance' },
+      { kw: 'taylor trwalosc ostrza ekonomiczna predkosc skrawania roi zwrot oprawki', title: 'Kalkulator Trwałości Ostrza (Wzór Taylora) & Zwrotu Oprawki (ROI)', tab: 'taylor_econ' },
+      { kw: 'dobieg narzedzia ld czas maszynowy cyklu operacji normowanie serii', title: 'Kalkulator Dobiegu Narzędzia (ld) i Czasu Maszynowego Operacji (tm)', tab: 'cycle_time' }
+    ].forEach((cItem) => {
+      if (cItem.kw.includes(q)) {
+        results.push({
+          cat: 'Kalkulator CNC',
+          title: cItem.title,
+          snippet: 'Otwórz interaktywny kalkulator inżynierski',
+          action: () => { uiState.calcSubTab = cItem.tab; navigate('calculators'); }
         });
       }
     });
@@ -1972,9 +2592,9 @@
       return `#sinumerik/${uiState.sinuSubTab}`;
     }
     if (currentRoute === 'machining') {
-      return uiState.machSubTab === 'threads'
-        ? `#machining/threads/${uiState.threadFamFilter}`
-        : `#machining/${uiState.machSubTab}`;
+      if (uiState.machSubTab === 'threads') return `#machining/threads/${uiState.threadFamFilter}`;
+      if (uiState.machSubTab === 'decoder') return `#machining/decoder/${uiState.decoderMode}`;
+      return `#machining/${uiState.machSubTab}`;
     }
     if (currentRoute === 'calculators') return `#calculators/${uiState.calcSubTab}`;
     if (currentRoute === 'training') return `#training/${uiState.trainSubTab}`;
@@ -1992,6 +2612,7 @@
         sinuSelectedCycleId: uiState.sinuSelectedCycleId,
         sinuWopMode: uiState.sinuWopMode,
         machSubTab: uiState.machSubTab,
+        decoderMode: uiState.decoderMode,
         threadFamFilter: uiState.threadFamFilter,
         calcSubTab: uiState.calcSubTab,
         trainSubTab: uiState.trainSubTab
@@ -2027,6 +2648,7 @@
     } else if (rt === 'machining' && parts[1]) {
       uiState.machSubTab = parts[1];
       if (parts[1] === 'threads' && parts[2]) uiState.threadFamFilter = parts[2];
+      if (parts[1] === 'decoder' && parts[2]) uiState.decoderMode = parts[2];
     } else if (rt === 'calculators' && parts[1]) {
       uiState.calcSubTab = parts[1];
     } else if (rt === 'training' && parts[1]) {
@@ -2051,6 +2673,7 @@
         if (saved.sinuSelectedCycleId) uiState.sinuSelectedCycleId = saved.sinuSelectedCycleId;
         if (saved.sinuWopMode) uiState.sinuWopMode = saved.sinuWopMode;
         if (saved.machSubTab) uiState.machSubTab = saved.machSubTab;
+        if (saved.decoderMode) uiState.decoderMode = saved.decoderMode;
         if (saved.threadFamFilter) uiState.threadFamFilter = saved.threadFamFilter;
         if (saved.calcSubTab) uiState.calcSubTab = saved.calcSubTab;
         if (saved.trainSubTab) uiState.trainSubTab = saved.trainSubTab;
@@ -2154,6 +2777,8 @@
         else if (subType === 'wop') { uiState.sinuSubTab = 'wop'; }
       } else if (route === 'machining') {
         if (subType === 'theory') uiState.machSubTab = 'theory';
+        else if (subType === 'processes') uiState.machSubTab = 'processes';
+        else if (subType === 'holders') uiState.machSubTab = 'holders';
       }
       navigate(route);
     },
@@ -2255,8 +2880,35 @@
       if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
     },
 
-    // Obróbka skrawaniem i Gwinty akcje
+    // Obróbka skrawaniem, Dekodery ISO, Oprawki, Geometria i Gwinty akcje
     setMachTab(t) { uiState.machSubTab = t; render(); },
+    setDecoderMode(m) { uiState.decoderMode = m; render(); },
+    selectAdvSlot(mode, idx) {
+      if (mode === 'holder_ext') uiState.holderExtActiveSlot = idx;
+      else if (mode === 'boring') uiState.boringActiveSlot = idx;
+      else if (mode === 'wheel') uiState.wheelActiveSlot = idx;
+      render();
+    },
+    setAdvSlotChar(mode, idx, val) {
+      if (mode === 'holder_ext') uiState.holderExtSelected[idx] = val;
+      else if (mode === 'boring') uiState.boringSelected[idx] = val;
+      else if (mode === 'wheel') uiState.wheelSelected[idx] = val;
+      render();
+    },
+    loadAdvPreset(mode, arr) {
+      if (mode === 'holder_ext') uiState.holderExtSelected = [...arr];
+      else if (mode === 'boring') uiState.boringSelected = [...arr];
+      else if (mode === 'wheel') uiState.wheelSelected = [...arr];
+      render();
+    },
+    updateToolGeomCalc(field, val) {
+      if (!Number.isNaN(val)) uiState.toolGeomCalc[field] = val;
+      render();
+    },
+    openCalcSubTab(tab) {
+      uiState.calcSubTab = tab;
+      navigate('calculators');
+    },
     openThreadsHub() {
       uiState.machSubTab = 'threads';
       navigate('machining');

@@ -204,6 +204,162 @@
       ],
       correct: 0,
       explanation: 'Pod wiertła VHM 140° albo wiercimy od razu w pełny splanowany materiał (krótkie sztywne wiertło VHM centruje się samo!) i fazujemy otwór PO wierceniu, albo używamy nawiertaka centrującego o kącie ≥ 142°!'
+    },
+    {
+      id: 'q11',
+      category: 'Oprawki i Badania (PP / Schunk)',
+      q: 'Dlaczego w badaniach Politechniki Poznańskiej i Schunk frez VHM Ø10 zamocowany w oprawce HYDRAULICZNEJ osiągnął prawie 4-krotnie większą trwałość (314 min) niż w oprawce Weldon (80 min) oraz o ~47% większą niż w oprawce termoskurczowej (213 min)?',
+      options: [
+        'Ponieważ oprawka hydrauliczna zmniejsza obroty wrzeciona o połowę.',
+        'Dzięki idealnej osiowości (< 3 µm bicia — wszystkie ostrza zbierają równą warstwę) ORAZ wysokiemu tłumieniu mikro-drgań przez zamkniętą komorę olejową (ξ ≈ 0.071 vs 0.017 w termicznej), co chroni kruche krawędzie VHM przed mikro-wykruszeniami.',
+        'Ponieważ śruba boczna w Weldonie podaje chłodziwo przez środek frezu.',
+        'Oprawka hydrauliczna ma największe bicie promieniowe, co łamie wiór.'
+      ],
+      correct: 1,
+      explanation: 'Weldon wypycha chwyt frezu śrubą boczną (bicie ~20 µm → pracuje głównie 1 ostrze!), a monolityczna stal oprawki termicznej ma bardzo słabe tłumienie własne. Komora olejowa oprawki hydraulicznej tłumi drgania i zwraca swój zakup już po ~2.8 h skrawania!'
+    },
+    {
+      id: 'q12',
+      category: 'Stożki Wrzecionowe HSM',
+      q: 'Co dzieje się ze standardowym jednopowierzchniowym stożkiem SK40 / BT40 (7:24) powyżej 14 000–18 000 obr/min i jak rozwiązuje to złącze HSK-A63 / HSK-E (DIN 69893)?',
+      options: [
+        'SK40 wysuwa się z wrzeciona w dół o 2 mm.',
+        'Siła odśrodkowa rozszerza gniazdo wrzeciona i sprężyny wciągają pełny stożek SK40 głębiej w oś +Z (błąd głębokości i zakleszczanie), natomiast cienkościenny drążony stożek HSK rozszerza się razem z wrzecionem i opiera sztywno kołnierzem o czoło wrzeciona (styk dwupłaszczyznowy!).',
+        'HSK nie posiada kontaktu czołowego z wrzecionem.',
+        'SK40 jest o połowę lżejszy od HSK-A63.'
+      ],
+      correct: 1,
+      explanation: 'Styk dwupłaszczyznowy w HSK (oraz w systemach Big-Plus i Coromant Capto) eliminuje poosiowe wciąganie oprawki w +Z, zapewnia powtarzalność < 2 µm i zwiększa siłę zacisku wraz ze wzrostem obrotów!'
+    },
+    {
+      id: 'q13',
+      category: 'Dekodery ISO Narzędzi',
+      q: 'Co oznaczają kody wytaczaków tokarskich „A25T-PCLNR 12” oraz „E16R-SCLCR 09”?',
+      options: [
+        'A = wytaczak aluminiowy, E = wytaczak plastikowy.',
+        'A25T = trzonek stalowy Ø25 mm z wewnętrznym kanałem chłodziwa (do ~4×D) pod płytkę ujemną CNMG 12 (κr=95°); E16R = trzonek pełnowęglikowy VHM Ø16 mm (do ~6×D) pod dodatnią płytkę CCMT 09 na śrubę Torx.',
+        'Oba to oprawki zewnętrzne kwadratowe 25×25 mm.',
+        'Są to oznaczenia gwintowników maszynowych.'
+      ],
+      correct: 1,
+      explanation: 'Pierwsza litera wytaczaka określa materiał i sztywność trzonka: S = stalowy pełny, A = stalowy z chłodziwem (do 4×D), E/C = węglik spiekany VHM (3× wyższy moduł Younga, praca do 6×D), F = wytaczak antywibracyjny z tłumikiem (do 10–14×D)!'
+    },
+    {
+      id: 'q14',
+      category: 'Obróbka Ścierna (PN-ISO 525)',
+      q: 'Która zasada doboru stopnia TWARDOŚCI ściernicy (np. J/K vs M/P w kodzie 99A 60 K 7 V) jest prawidłowa w warsztacie szlifierskim?',
+      options: [
+        'Im twardsza stal hartowana (>60 HRC), tym TWARDSZĄ ściernicę (R/T) należy założyć.',
+        'Do szlifowania TWARDYCH stali hartowanych i dużych powierzchni styku dobieramy ściernicę MIĘKKĄ / średnio-miękką (np. H, J, K z białego elektrokorundu 99A lub CBN), aby stępione ziarna mogły się samoczynnie wykruszać i nie przypaliły detalu!',
+        'Litera K oznacza wielkość ziarna w milimetrach.',
+        'Ściernice diamentowe PKD są pierwszym wyborem do szlifowania miękkiej stali S235.'
+      ],
+      correct: 1,
+      explanation: 'Twardość ściernicy to siła trzymania ziarna przez spoiwo (a nie twardość samego ziarna!). W bardzo twardej stali ziarno szybko tępi się na czubku — zbyt twarde spoiwo nie wypuści tępego ziarna, co wywoła tarcie i przypalenie szlifierskie!'
+    },
+    {
+      id: 'q15',
+      category: 'Geometria Ostrza (PN-ISO 3002-1)',
+      q: 'Co dzieje się z roboczymi kątami ostrza podczas toczenia zewnętrznego, gdy wierzchołek noża zostanie zamocowany POWYŻEJ osi obrotu wałka (+Δh)?',
+      options: [
+        'Kąty robocze nie zależą od wysokości ustawienia noża.',
+        'Roboczy kąt natarcia γ_oe rośnie, natomiast roboczy kąt przyłożenia α_oe MALEJE o kąt τ (sin τ = 2·Δh / D) — przy małej średnicy wałka grozi to zejściem α_oe do zera i silnym tarciem powierzchni przyłożenia o wałek!',
+        'Roboczy kąt przyłożenia rośnie dwukrotnie.',
+        'Wałek przestaje się obracać.'
+      ],
+      correct: 1,
+      explanation: 'Na małych średnicach (np. Ø10 mm) podniesienie ostrza zaledwie o +0.6 mm powyżej osi odchyla płaszczyznę roboczą aż o ~6.9° — w płytce o αo = 7° kąt przyłożenia znika niemal całkowicie!'
+    },
+    {
+      id: 'q16',
+      category: 'Metrologia Warstwy Wierzchniej (SGP)',
+      q: 'Jaką strukturę profilu chropowatości powinna mieć dobrze wyhonowana gładź tulei cylindrowej lub powierzchnia ślizgowa pod panewkę wg krzywej Abbotta-Firestone’a (ISO 13565-2)?',
+      options: [
+        'Dodatnią skośność Rsk > 0 (wysokie ostre szczyty Rpk) i zerowe Rvk.',
+        'Ujemną skośność Rsk < 0 (profil płaskowyżowy plateau): bardzo małe Rpk (brak ostrych szczytów do starcia), niski stabilny rdzeń Rk oraz wyraźne Rvk (głębokie wąskie rysy stanowiące zasobniki oleju smarowego!).',
+        'Wystarczy zmierzyć samo Ra — profil nie ma znaczenia.',
+        'Kierunkowość promieniową R.'
+      ],
+      correct: 1,
+      explanation: 'Dwa profile o identycznym Ra = 0.8 µm mogą zachowywać się skrajnie różnie! Profil plateau (Rsk < 0, małe Rpk, duże Rvk) zapewnia natychmiastową nośność bez zacierania i trwały film olejowy.'
+    },
+    {
+      id: 'q17',
+      category: 'Pomiary Warsztatowe (ISO 4288)',
+      q: 'Jaki odcinek elementarny lr (filtr odcięcia λc) oraz odcinek pomiarowy ln należy ustawić na profilografometrze warsztatowym przy pomiarze typowej powierzchni po toczeniu/frezowaniu wykańczającym o wymaganym Ra = 0.8 µm lub Ra = 1.6 µm?',
+      options: [
+        'λc = 0.08 mm, ln = 0.4 mm.',
+        'λc = 0.80 mm oraz odcinek pomiarowy ln = 4.00 mm (5 × 0.8 mm; droga przesuwu igły lt ≈ 4.8 mm).',
+        'λc = 8.0 mm, ln = 40 mm.',
+        'Dowolny odcinek — wynik Ra nie zależy od filtru λc.'
+      ],
+      correct: 1,
+      explanation: 'Wg normy PN-EN ISO 4288 dla całego przedziału 0.1 < Ra ≤ 2.0 µm (oraz 0.5 < Rz ≤ 10 µm) obowiązuje filtr λc = 0.8 mm i długość oceny ln = 4.0 mm! Dla Ra > 2.0 do 10 µm przełączamy na λc = 2.5 mm (ln = 12.5 mm).'
+    },
+    {
+      id: 'q18',
+      category: 'Obróbka Otworów H7',
+      q: 'Jaka powinna być średnica wiertła przed rozwiertakiem maszynowym w stali pod dokładny otwór pasowany Ø10 H7 (+0.015 / 0)?',
+      options: [
+        'Ø9.98 mm (zostawiamy tylko 0.02 mm na średnicy, żeby rozwiertak miał lekko).',
+        'Ø9.80 mm (naddatek 0.20 mm na średnicy, czyli 0.10 mm na stronę) — zbyt mały naddatek (< 0.05 mm) powoduje sprężyste wygniatanie i tarcie zamiast skrawania, niszcząc tolerancję H7!',
+        'Ø8.50 mm (1.5 mm naddatku).',
+        'Ø10.00 mm.'
+      ],
+      correct: 1,
+      explanation: 'Dla zakresu Ø5–10 mm w stali prawidłowy naddatek na rozwiercanie wynosi 0.15–0.20 mm na średnicy (wiertło Ø9.8 mm), prędkość skrawania ~50% prędkości wiercenia, a posuw 2× większy!'
+    },
+    {
+      id: 'q19',
+      category: 'Głębokie Wiercenie (Gundrilling)',
+      q: 'Które działanie podczas głębokiego wiercenia jednoostrzowym wiertłem lufowym ( np. Ø8 na głębokość 200 mm, L = 25×D ) spowoduje NATYCHMIASTOWE złamanie narzędzia?',
+      options: [
+        'Włączenie maksymalnych obrotów roboczych (np. 4500 obr/min) PRZED wprowadzeniem końcówki wiertła lufowego do wcześniej wywierconego otworu pilotowego (1.5–2×D) lub użycie cyklu z pełnym wycofywaniem łamiącym wiór!',
+        'Wjazd do otworu pilotowego na bardzo niskich obrotach / M05 i włączenie chłodziwa 70 bar przed rozpędzeniem wrzeciona.',
+        'Wiercenie jednym ciągłym ruchem posuwowym G01 do pełnej głębokości.',
+        'Zatrzymanie wrzeciona przed wyjazdem z głębokiego otworu.'
+      ],
+      correct: 0,
+      explanation: 'Smukłe jednoostrzowe wiertło lufowe ma łysinki prowadzące, które stabilizują je dopiero wewnątrz otworu pilotowego! Rozkręcenie długiego wiertła na pełne obroty w powietrzu powoduje natychmiastowe wyboczenie („efekt bicza”).'
+    },
+    {
+      id: 'q20',
+      category: 'Trwałość Ostrza i Ekonomika (Taylor)',
+      q: 'Który parametr skrawania wg uogólnionego wzoru Taylora (reguła wykładników ok. 4 : 2 : 1) NAJSILNIEJ skraca okres trwałości ostrza T i w jakiej kolejności należy podnosić parametry, aby zwiększyć wydajność objętościową Q przy minimalnym zużyciu narzędzia?',
+      options: [
+        'Najsilniej zużywa głębokość ap; należy zawsze maksymalizować obroty Vc.',
+        'Najsilniej skraca trwałość prędkość skrawania Vc (2× wyższe Vc skraca życie węglika ok. 16-krotnie!); dlatego dla wzrostu wydajności Q najpierw zwiększamy ap, w drugiej kolejności posuw f, a na końcu dobieramy Vc w przedziale ekonomicznym [Vc_EK .. Vc_w].',
+        'Wszystkie trzy parametry (Vc, f, ap) wpływają na trwałość identycznie.',
+        'Wzrost posuwu zawsze obniża temperaturę i wydłuża trwałość 10-krotnie.'
+      ],
+      correct: 1,
+      explanation: 'We wzorze Taylora T = C / (Vc^s · f^n · ap^l) dla węglików wykładniki wynoszą orientacyjnie s ≈ 4, n ≈ 2, l ≈ 1 — prędkość skrawania Vc generuje najwięcej ciepła na ostrzu!'
+    },
+    {
+      id: 'q21',
+      category: 'Wyważanie HSM (ISO 1940-1)',
+      q: 'Jak zmienia się niszcząca łożyska wrzeciona siła odśrodkowa od niewyważenia oprawki, gdy zwiększymy obroty wrzeciona 3-krotnie (np. z 6 000 do 18 000 obr/min)?',
+      options: [
+        'Rośnie 3-krotnie.',
+        'Rośnie aż 9-KROTNIE (proporcjonalnie do kwadratu prędkości obrotowej n²!), dlatego powyżej 15 000 obr/min wymagane jest wyważenie całego zespołu narzędziowego co najmniej w klasie G2.5.',
+        'Nie zmienia się.',
+        'Maleje o połowę dzięki efektowi żyroskopowemu.'
+      ],
+      correct: 1,
+      explanation: 'Siła odśrodkowa F = U · ω² rośnie z kwadratem obrotów! Niewyważony Weldon (70 g·mm), który przy 6 000 rpm generuje ~28 N, przy 18 000 rpm uderza w łożyska wrzeciona siłą ponad 250 N (25 kg) 300 razy na sekundę!'
+    },
+    {
+      id: 'q22',
+      category: 'Warstwa Wierzchnia i Naprężenia',
+      q: 'Jaki rodzaj naprężeń własnych w warstwie wierzchniej po obróbce PODNOSI wytrzymałość zmęczeniową wałów i jaki zabieg technologiczny je wprowadza?',
+      options: [
+        'Naprężenia rozciągające (+σ) po intensywnym szlifowaniu na sucho z przypaleniem.',
+        'Naprężenia ŚCISKAJĄCE (-σ) wprowadzane na zimno przez nagniatanie toczne/ślizgowe lub kulowanie (shot-peening), które zamykają mikro-karby i opóźniają inicjację pęknięć zmęczeniowych (wzrost trwałości o 30–60%!).',
+        'Biała warstwa przetopiona po elektrodrążeniu zgrubnym EDM.',
+        'Naprężenia własne nie mają wpływu na pękanie zmęczeniowe.'
+      ],
+      correct: 1,
+      explanation: 'Model cieplny (przegrzanie szlifierskie / tarcie tępego ostrza) zostawia niebezpieczne naprężenia rozciągające (+σ) i mikropęknięcia, natomiast model mechaniczny na zimno (nagniatanie, kulowanie) tworzy ochronny płaszcz naprężeń ściskających (-σ)!'
     }
   ];
 

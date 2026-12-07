@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cnc-nx-sinumerik-hub-v6';
+const CACHE_NAME = 'cnc-nx-sinumerik-hub-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const ASSETS = [
   './js/data/sinumerik-cycles.js',
   './js/data/shopmill-turn.js',
   './js/data/machining.js',
+  './js/data/machining-advanced.js',
   './js/data/threads.js',
   './js/data/training.js',
   './js/modules/simulator3d.js',
